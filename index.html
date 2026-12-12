@@ -29,6 +29,7 @@
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     input[type="number"] { -moz-appearance: textfield; }
+    .fullscreen-sheet { height: 100vh; height: 100dvh; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-500/20">
@@ -37,9 +38,17 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
-    /* ---------------- INLINE SVG ICONS (Zero external icon failure) ---------------- */
+    /* ---------------- INLINE SVG ICONS ---------------- */
     const Icon = ({ name, className = "w-4 h-4" }) => {
-      const props = { className, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round" };
+      const props = {
+        className,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        strokeLinejoin: "round"
+      };
       switch (name) {
         case "flame":
           return <svg {...props}><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>;
@@ -47,8 +56,6 @@
           return <svg {...props}><polyline points="20 6 9 17 4 12"/></svg>;
         case "mic":
           return <svg {...props}><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>;
-        case "micOff":
-          return <svg {...props}><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>;
         case "grid":
           return <svg {...props}><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>;
         case "utensils":
@@ -61,6 +68,8 @@
           return <svg {...props}><path d="m15 18-6-6 6-6"/></svg>;
         case "chevronRight":
           return <svg {...props}><path d="m9 18 6-6-6-6"/></svg>;
+        case "arrowLeft":
+          return <svg {...props}><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>;
         case "plus":
           return <svg {...props}><path d="M5 12h14"/><path d="M12 5v14"/></svg>;
         case "minus":
@@ -109,6 +118,12 @@
     /* ---------------- CONSTANTS & LOCAL CALENDAR HELPERS ---------------- */
     const STORAGE_KEY = "calorie_tracker_v5_standalone";
 
+    const MONTH_NAMES = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+    const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
     const MEAL_CATEGORIES = [
       { id: "breakfast", label: "Breakfast", icon: "coffee", badgeBg: "bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300", barColor: "bg-amber-500" },
       { id: "lunch", label: "Lunch", icon: "sun", badgeBg: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300", barColor: "bg-emerald-500" },
@@ -132,21 +147,27 @@
       return `${y}-${m}-${d}`;
     };
 
+    const parseDateKey = (dateKey) => {
+      const [y, m, d] = (dateKey || getLocalDateKey()).split("-").map(Number);
+      return { year: y, month: m - 1, day: d };
+    };
+
     const shiftDateKey = (dateKey, deltaDays) => {
-      const [y, m, d] = dateKey.split("-").map(Number);
-      const dt = new Date(y, m - 1, d);
+      const { year, month, day } = parseDateKey(dateKey);
+      const dt = new Date(year, month, day);
       dt.setDate(dt.getDate() + deltaDays);
       return getLocalDateKey(dt);
     };
 
     const formatDisplayDate = (dateKey) => {
       const todayKey = getLocalDateKey();
-      if (dateKey === todayKey) return "Today";
-      if (dateKey === shiftDateKey(todayKey, -1)) return "Yesterday";
-      if (dateKey === shiftDateKey(todayKey, 1)) return "Tomorrow";
-      const [y, m, d] = dateKey.split("-").map(Number);
-      const dt = new Date(y, m - 1, d);
-      return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+      const { year, month, day } = parseDateKey(dateKey);
+      const dt = new Date(year, month, day);
+      const shortDate = dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+      if (dateKey === todayKey) return `Today · ${dt.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      if (dateKey === shiftDateKey(todayKey, -1)) return `Yesterday · ${dt.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      if (dateKey === shiftDateKey(todayKey, 1)) return `Tomorrow · ${dt.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      return shortDate;
     };
 
     const formatSavedTime = (ts) => {
@@ -155,7 +176,6 @@
     };
 
     /* ---------------- BUILT-IN NUTRITION DATABASE (ENGLISH + FILIPINO) ---------------- */
-    // Macros per 1 standard serving + gramWeight of 1 standard serving for accurate g/oz/cup scaling
     const FOOD_DB = [
       { keys: ["boiled egg", "hard boiled egg", "nilagang itlog"], p: 6.3, c: 0.6, f: 5.3, grams: 50, unit: "piece" },
       { keys: ["fried egg", "sunny side up", "pritong itlog"], p: 6.3, c: 0.4, f: 7.0, grams: 50, unit: "piece" },
@@ -243,7 +263,6 @@
       const cleanName = segment.trim().replace(/\s+/g, " ");
       const lower = cleanName.toLowerCase();
 
-      // Find best matching food entry (longest matching keyword wins)
       let matched = null;
       let bestLen = 0;
       for (const entry of FOOD_DB) {
@@ -255,11 +274,12 @@
         }
       }
 
-      // Extract weight/volume or count multiplier
       let multiplier = 1;
       const weightMatch = lower.match(/(\d+(?:\.\d+)?)\s*(g|gram|grams|kg|oz|ml)\b/);
       const fracMatch = lower.match(/\b(\d+)\s*\/\s*(\d+)\b/);
-      const numMatch = lower.match(/^(\d+(?:\.\d+)?)\b/) || lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|pcs?|pieces?|cups?|scoops?|tbsp|tsp|slices?|bowls?|plates?|servings?)?\b/);
+      const numMatch =
+        lower.match(/^(\d+(?:\.\d+)?)\b/) ||
+        lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|pcs?|pieces?|cups?|scoops?|tbsp|tsp|slices?|bowls?|plates?|servings?)?\b/);
 
       if (weightMatch && matched) {
         const val = parseFloat(weightMatch[1]);
@@ -281,7 +301,6 @@
         }
       }
 
-      // Adjust if user explicitly said "tbsp" or "cup" on a gram-based item
       if (!weightMatch && matched) {
         if (/\btbsp\b/.test(lower) && matched.unit !== "tbsp") multiplier *= 0.25;
         if (/\btsp\b/.test(lower)) multiplier *= 0.1;
@@ -293,7 +312,6 @@
         c = Math.round(matched.c * multiplier * 10) / 10;
         f = Math.round(matched.f * multiplier * 10) / 10;
       } else {
-        // Smart heuristic fallback for any custom dish
         const isFried = /fried|prito|crispy|sisig|oil|butter/.test(lower);
         const isProtein = /meat|fish|pork|beef|chicken|turkey|protein|shrimp|tuna|egg|bar/.test(lower);
         const isCarb = /rice|bread|pasta|noodle|cake|sweet|fruit|juice|soda|drink|oat|potato/.test(lower);
@@ -339,7 +357,6 @@
         }
       }
 
-      // Clean command prefixes/suffixes so only food remains
       let cleaned = text
         .replace(/^(?:please\s+)?(?:add|log|put|input|record|magdagdag(?:\s+ng)?|ilagay(?:\s+sa)?)\s+/i, "")
         .replace(/\b(?:to|for|in|on|under|sa|para sa)\s+(?:my\s+)?(?:pre[\s-]?workout|breakfast|almusal|agahan|umagahan|lunch|tanghalian|snacks?|merienda|meryenda|dinner|hapunan|supper)\b/gi, "")
@@ -381,7 +398,6 @@
         preworkout: "",
         dinner: ""
       },
-      recentFoods: [],
       autoAddVoice: true,
       voiceLang: "en-PH",
       lastSavedAt: Date.now()
@@ -398,8 +414,7 @@
           targets: { ...DEFAULT_STATE.targets, ...(parsed.targets || {}) },
           profile: { ...DEFAULT_STATE.profile, ...(parsed.profile || {}) },
           drafts: { ...DEFAULT_STATE.drafts, ...(parsed.drafts || {}) },
-          logsByDate: parsed.logsByDate || {},
-          recentFoods: Array.isArray(parsed.recentFoods) ? parsed.recentFoods : []
+          logsByDate: parsed.logsByDate || {}
         };
       } catch (e) {
         return DEFAULT_STATE;
@@ -413,21 +428,37 @@
       const [activeTab, setActiveTab] = useState("dashboard");
       const [storageWarning, setStorageWarning] = useState(false);
 
+      // Full-Screen Add Food Composer State
+      const [composerMealId, setComposerMealId] = useState(null); // null | mealId
+      const composerTextareaRef = useRef(null);
+
+      // Interactive Calendar Modal State
+      const [showCalendarModal, setShowCalendarModal] = useState(false);
+      const [calendarView, setCalendarView] = useState(() => {
+        const { year, month } = parseDateKey(getLocalDateKey());
+        return { year, month };
+      });
+
       // Modals, Editing & Undo Toast
       const [showBackupModal, setShowBackupModal] = useState(false);
-      const [editingItem, setEditingItem] = useState(null); // { mealId, id, name, calories, protein, carbs, fats }
-      const [toast, setToast] = useState(null); // { message, undoFn }
+      const [editingItem, setEditingItem] = useState(null);
+      const [toast, setToast] = useState(null);
 
       // Voice Recognition State
-      const [listeningTarget, setListeningTarget] = useState(null); // 'global' | mealId | 'edit'
+      const [listeningTarget, setListeningTarget] = useState(null); // 'global' | 'composer' | mealId | 'edit'
       const [interimSpeech, setInterimSpeech] = useState("");
       const [voiceError, setVoiceError] = useState("");
       const recognitionRef = useRef(null);
       const latestStateRef = useRef(appState);
+      const composerMealRef = useRef(composerMealId);
       const mealCardRefs = useRef({});
       const fileInputRef = useRef(null);
 
-      // Immediate synchronous save helper so data is NEVER lost on back/home
+      useEffect(() => {
+        composerMealRef.current = composerMealId;
+      }, [composerMealId]);
+
+      // Immediate synchronous save helper
       const saveImmediately = useCallback((nextState) => {
         const stamped = { ...nextState, lastSavedAt: Date.now() };
         latestStateRef.current = stamped;
@@ -473,8 +504,46 @@
         }
       }, [appState.darkMode]);
 
-      // Mobile Hardware Back Button Navigation between Tabs
+      // Lock background scroll while full-screen composer is open & auto-focus textarea
+      useEffect(() => {
+        if (composerMealId) {
+          document.body.style.overflow = "hidden";
+          const t = setTimeout(() => {
+            composerTextareaRef.current?.focus();
+          }, 60);
+          return () => {
+            clearTimeout(t);
+            document.body.style.overflow = "";
+          };
+        } else {
+          document.body.style.overflow = "";
+        }
+      }, [composerMealId]);
+
+      // Mobile Hardware Back Button Navigation (Closes Full-Screen Composer / Calendar / Switches Tabs)
+      const openComposer = useCallback((mealId = "breakfast") => {
+        setComposerMealId(mealId);
+        try {
+          window.history.pushState({ tab: activeTab, modal: "composer", mealId }, "", `#add-${mealId}`);
+        } catch (e) {}
+      }, [activeTab]);
+
+      const closeComposer = useCallback(() => {
+        setComposerMealId(null);
+      }, []);
+
+      const openCalendarPicker = useCallback(() => {
+        const { year, month } = parseDateKey(selectedDate);
+        setCalendarView({ year, month });
+        setShowCalendarModal(true);
+        try {
+          window.history.pushState({ tab: activeTab, modal: "calendar" }, "", "#calendar");
+        } catch (e) {}
+      }, [selectedDate, activeTab]);
+
       const navigateTab = useCallback((tabId, scrollMealId = null) => {
+        setComposerMealId(null);
+        setShowCalendarModal(false);
         setActiveTab((curr) => {
           if (curr !== tabId) {
             try {
@@ -493,7 +562,20 @@
 
       useEffect(() => {
         const onPopState = (e) => {
-          const nextTab = (e.state && e.state.tab) || (window.location.hash.replace("#", "")) || "dashboard";
+          const st = e.state || {};
+          if (st.modal === "composer" && st.mealId) {
+            setComposerMealId(st.mealId);
+            setShowCalendarModal(false);
+            return;
+          }
+          if (st.modal === "calendar") {
+            setShowCalendarModal(true);
+            setComposerMealId(null);
+            return;
+          }
+          setComposerMealId(null);
+          setShowCalendarModal(false);
+          const nextTab = st.tab || window.location.hash.replace("#", "") || "dashboard";
           if (["dashboard", "meals", "calculator"].includes(nextTab)) {
             setActiveTab(nextTab);
           } else {
@@ -557,6 +639,60 @@
         };
       }, [currentDayLog]);
 
+      /* ---------------- LIVE MACRO PREVIEW FOR FULL-SCREEN COMPOSER ---------------- */
+      const activeComposerDraft = composerMealId ? (appState.drafts[composerMealId] || "") : "";
+      const composerPreview = useMemo(() => {
+        if (!activeComposerDraft.trim()) return { items: [], calories: 0, protein: 0, carbs: 0, fats: 0 };
+        const items = splitFoodInput(activeComposerDraft).map(calculateSingleFoodMacros);
+        return items.reduce(
+          (acc, it) => ({
+            items: [...acc.items, it],
+            calories: acc.calories + it.calories,
+            protein: acc.protein + it.protein,
+            carbs: acc.carbs + it.carbs,
+            fats: acc.fats + it.fats
+          }),
+          { items: [], calories: 0, protein: 0, carbs: 0, fats: 0 }
+        );
+      }, [activeComposerDraft]);
+
+      /* ---------------- CALENDAR GRID GENERATOR ---------------- */
+      const calendarDays = useMemo(() => {
+        const { year, month } = calendarView;
+        const firstDayOfWeek = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const cells = [];
+
+        for (let i = 0; i < firstDayOfWeek; i++) {
+          cells.push(null);
+        }
+        for (let day = 1; day <= daysInMonth; day++) {
+          const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          const log = appState.logsByDate[key];
+          let hasData = false;
+          if (log) {
+            const mealCount = Object.values(log.meals || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+            hasData = mealCount > 0 || Number(log.hydration || 0) > 0;
+          }
+          cells.push({ day, key, hasData });
+        }
+        return cells;
+      }, [calendarView, appState.logsByDate]);
+
+      const yearOptions = useMemo(() => {
+        const currentY = new Date().getFullYear();
+        const list = [];
+        for (let y = currentY - 3; y <= currentY + 3; y++) list.push(y);
+        return list;
+      }, []);
+
+      const shiftCalendarMonth = (delta) => {
+        setCalendarView((prev) => {
+          const dt = new Date(prev.year, prev.month + delta, 1);
+          return { year: dt.getFullYear(), month: dt.getMonth() };
+        });
+      };
+
       /* ---------------- TARGET & HYDRATION ACTIONS ---------------- */
       const handleTargetChange = (field, rawVal) => {
         const val = Math.max(0, Math.round(Number(rawVal) || 0));
@@ -591,9 +727,16 @@
       };
 
       /* ---------------- FOOD ADD / EDIT / DELETE ACTIONS ---------------- */
+      const setDraftText = useCallback((mealId, text) => {
+        updateAppState((prev) => ({
+          ...prev,
+          drafts: { ...prev.drafts, [mealId]: text }
+        }));
+      }, [updateAppState]);
+
       const addFoodsFromText = useCallback((mealId, rawText, sourceLabel = "Added") => {
         const segments = splitFoodInput(rawText);
-        if (!segments.length) return;
+        if (!segments.length) return false;
         const computedItems = segments.map(calculateSingleFoodMacros);
         const addedIds = computedItems.map((i) => i.id);
         const dateSnapshot = selectedDate;
@@ -601,17 +744,10 @@
         updateAppState((prev) => {
           const prevDay = prev.logsByDate[dateSnapshot] || { meals: createEmptyMeals(), hydration: 0 };
           const prevMealList = prevDay.meals?.[mealId] || [];
-          const nextRecents = [
-            ...computedItems.map((it) => ({ name: it.name, calories: it.calories, protein: it.protein, carbs: it.carbs, fats: it.fats })),
-            ...prev.recentFoods
-          ]
-            .filter((v, idx, arr) => arr.findIndex((x) => x.name.toLowerCase() === v.name.toLowerCase()) === idx)
-            .slice(0, 8);
 
           return {
             ...prev,
             drafts: { ...prev.drafts, [mealId]: "" },
-            recentFoods: nextRecents,
             logsByDate: {
               ...prev.logsByDate,
               [dateSnapshot]: {
@@ -651,13 +787,17 @@
             setToast(null);
           }
         });
+        return true;
       }, [selectedDate, updateAppState]);
 
-      const setDraftText = (mealId, text) => {
-        updateAppState((prev) => ({
-          ...prev,
-          drafts: { ...prev.drafts, [mealId]: text }
-        }));
+      const submitComposerFood = () => {
+        if (!composerMealId) return;
+        const draft = (appState.drafts[composerMealId] || "").trim();
+        if (!draft) return;
+        const ok = addFoodsFromText(composerMealId, draft, "Added");
+        if (ok) {
+          setComposerMealId(null);
+        }
       };
 
       const deleteFoodItem = (mealId, item) => {
@@ -705,14 +845,18 @@
 
       const recalculateEditingItem = (newName) => {
         const recalc = calculateSingleFoodMacros(newName || editingItem?.name || "");
-        setEditingItem((prev) => prev ? {
-          ...prev,
-          name: newName !== undefined ? newName : prev.name,
-          calories: recalc.calories,
-          protein: recalc.protein,
-          carbs: recalc.carbs,
-          fats: recalc.fats
-        } : null);
+        setEditingItem((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: newName !== undefined ? newName : prev.name,
+                calories: recalc.calories,
+                protein: recalc.protein,
+                carbs: recalc.carbs,
+                fats: recalc.fats
+              }
+            : null
+        );
       };
 
       const saveEditedItem = () => {
@@ -826,14 +970,19 @@
               addFoodsFromText(mealId, foodText, "Voice logged");
             } else if (target === "edit") {
               recalculateEditingItem(spoken);
+            } else if (target === "composer") {
+              const activeMeal = composerMealRef.current || "breakfast";
+              const { foodText } = parseVoiceMealCommand(spoken, activeMeal);
+              const existing = latestStateRef.current.drafts[activeMeal] || "";
+              setDraftText(activeMeal, existing ? `${existing}, ${foodText}` : foodText);
             } else {
-              // Specific meal card mic
               const { foodText } = parseVoiceMealCommand(spoken, target);
               if (latestStateRef.current.autoAddVoice) {
                 addFoodsFromText(target, foodText, "Voice logged");
               } else {
                 const existing = latestStateRef.current.drafts[target] || "";
                 setDraftText(target, existing ? `${existing}, ${foodText}` : foodText);
+                openComposer(target);
               }
             }
           };
@@ -859,7 +1008,6 @@
             ? Math.max(30, Number(p.weightKg) || 70)
             : Math.max(30, (Number(p.weightLbs) || 154) * 0.453592);
 
-        // Mifflin-St Jeor BMR
         const bmr =
           p.gender === "male"
             ? 10 * weightKg + 6.25 * heightCm - 5 * age + 5
@@ -894,7 +1042,6 @@
         const maxHealthyKg = Math.round(24.9 * heightM * heightM * 10) / 10;
         const idealMidKg = Math.round(22.0 * heightM * heightM * 10) / 10;
 
-        // Use ideal weight reference if BMI > 28 so protein isn't over-inflated
         const refWeightForProtein = bmi > 28 ? idealMidKg + (weightKg - idealMidKg) * 0.25 : weightKg;
         const protein = Math.round(refWeightForProtein * proteinPerKg);
         const fats = Math.round((targetCalories * fatRatio) / 9);
@@ -1004,7 +1151,7 @@
         const remWater = targets.hydration - currentDayLog.hydration;
 
         if (mealSummaries.totalCount === 0) {
-          return "Start your day strong! Tap Voice Log or click Breakfast below (e.g., '2 boiled eggs and 1 cup cooked rice') to auto-compute 100% of your macros.";
+          return "Start your day strong! Tap + Add Food or Voice Log (e.g., '2 boiled eggs and 1 cup cooked rice') to auto-compute 100% of your macros.";
         }
         if (calDiff < -150) {
           return `You are ${Math.abs(calDiff)} kcal over today's target. Keep your next meal light with leafy greens or clear soup and stay hydrated.`;
@@ -1021,10 +1168,11 @@
         return `Awesome consistency today! Only ${Math.max(0, calDiff)} kcal, ${Math.max(0, remP)}g P, ${Math.max(0, remC)}g C, and ${Math.max(0, remF)}g F remaining.`;
       }, [targets, mealSummaries, currentDayLog.hydration, calDiff]);
 
-      // SVG Circle Ring Parameters
       const radius = 54;
       const circumference = 2 * Math.PI * radius;
       const strokeOffset = circumference - (calPct / 100) * circumference;
+
+      const activeComposerCategory = MEAL_CATEGORIES.find((m) => m.id === composerMealId) || MEAL_CATEGORIES[0];
 
       return (
         <div className="min-h-screen pb-14">
@@ -1074,25 +1222,28 @@
                 </div>
               </div>
 
-              {/* Row 2: Date Switcher + Separated Navigation Tabs */}
+              {/* Row 2: Clickable Date Picker + Separated Navigation Tabs */}
               <div className="mt-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="inline-flex items-center justify-between sm:justify-start gap-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl px-1.5 py-1 self-start">
                   <button
                     onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
-                    className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
+                    aria-label="Previous day"
+                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
                   >
                     <Icon name="chevronLeft" className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => setSelectedDate(getLocalDateKey())}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    onClick={openCalendarPicker}
+                    title="Tap to pick any date from calendar"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
                   >
                     <Icon name="calendar" className="w-3.5 h-3.5 text-emerald-500" />
                     <span>{formatDisplayDate(selectedDate)}</span>
                   </button>
                   <button
                     onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
-                    className="p-1 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
+                    aria-label="Next day"
+                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
                   >
                     <Icon name="chevronRight" className="w-4 h-4" />
                   </button>
@@ -1151,7 +1302,7 @@
               </div>
             )}
 
-            {listeningTarget && (
+            {listeningTarget && listeningTarget !== "composer" && (
               <div className="p-3 rounded-2xl bg-indigo-600 text-white shadow-md flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
@@ -1210,7 +1361,6 @@
             {/* ==================== TAB 1: DASHBOARD ==================== */}
             {activeTab === "dashboard" && (
               <>
-                {/* Top Grid: Calories Overview + Live Targets & Results */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
                   {/* Card 1: Calories Overview */}
                   <section className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
@@ -1237,10 +1387,11 @@
                           <span>Voice</span>
                         </button>
                         <button
-                          onClick={() => navigateTab("meals")}
-                          className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                          onClick={() => openComposer("breakfast")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm transition"
                         >
-                          + Log Meal
+                          <Icon name="plus" className="w-3 h-3" />
+                          <span>Add Food</span>
                         </button>
                       </div>
                     </div>
@@ -1329,8 +1480,8 @@
                     </div>
                   </section>
 
-                  {/* Card 2: Live Targets & Results (Matching Meals Overview Container & Tile Style) */}
-                  <section id="coach-anchor" className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                  {/* Card 2: Live Targets & Results */}
+                  <section className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
@@ -1359,9 +1510,7 @@
                       </div>
                     </div>
 
-                    {/* Uniform 4-Tile Grid (2x2 on phone, 4 cols on wide screen - no scrolling wasted space) */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {/* Macro Tile Helper: Protein, Carbs, Fats */}
                       {[
                         {
                           key: "protein",
@@ -1500,7 +1649,6 @@
                       })()}
                     </div>
 
-                    {/* Matching Bottom Summary Footer Bar */}
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-slate-500 dark:text-slate-400 font-medium">
                         Tap any target box above to edit live
@@ -1512,7 +1660,7 @@
                   </section>
                 </div>
 
-                {/* Card 3: Meals Overview (Today) — Exact Matching Container & Uniform Tile Layout */}
+                {/* Card 3: Meals Overview */}
                 <section className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
@@ -1524,12 +1672,20 @@
                       </span>
                     </div>
 
-                    <button
-                      onClick={() => navigateTab("meals")}
-                      className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
-                    >
-                      Open Meals Log →
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => openComposer("breakfast")}
+                        className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                      >
+                        + Add Food
+                      </button>
+                      <button
+                        onClick={() => navigateTab("meals")}
+                        className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:underline"
+                      >
+                        Open Meals Log →
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
@@ -1537,24 +1693,39 @@
                       const sub = mealSummaries.byMeal[cat.id] || { calories: 0, protein: 0, carbs: 0, fats: 0, count: 0 };
                       const sharePct = targets.calories > 0 ? Math.min(100, Math.round((sub.calories / (targets.calories * 0.3)) * 100)) : 0;
                       return (
-                        <button
+                        <div
                           key={cat.id}
                           onClick={() => navigateTab("meals", cat.id)}
-                          className="text-left rounded-2xl bg-slate-50 hover:bg-slate-100/90 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 p-3 transition flex flex-col justify-between group"
+                          role="button"
+                          tabIndex={0}
+                          className="cursor-pointer text-left rounded-2xl bg-slate-50 hover:bg-slate-100/90 dark:bg-slate-800/60 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 p-3 transition flex flex-col justify-between group"
                         >
                           <div className="flex items-center justify-between w-full mb-1.5">
                             <span className={`w-7 h-7 rounded-xl flex items-center justify-center ${cat.badgeBg}`}>
                               <Icon name={cat.icon} className="w-4 h-4" />
                             </span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700">
-                              {sub.count} {sub.count === 1 ? "item" : "items"}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openComposer(cat.id);
+                              }}
+                              title={`Add ${cat.label}`}
+                              className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 hover:bg-emerald-600 text-white shadow-xs transition"
+                            >
+                              + Add
+                            </button>
                           </div>
 
                           <div>
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition">
-                              {cat.label}
-                            </p>
+                            <div className="flex items-center justify-between gap-1">
+                              <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition">
+                                {cat.label}
+                              </p>
+                              <span className="text-[10px] font-semibold text-slate-400">
+                                {sub.count}
+                              </span>
+                            </div>
                             <p className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
                               {sub.calories} <span className="text-[11px] font-semibold text-slate-400">kcal</span>
                             </p>
@@ -1568,12 +1739,11 @@
                               P:{sub.protein}g · C:{sub.carbs}g · F:{sub.fats}g
                             </p>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
 
-                  {/* Clean "Total All Meals {number}" Footer */}
                   <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                       Total All Meals {mealSummaries.totalCalories}
@@ -1601,10 +1771,10 @@
               </>
             )}
 
-            {/* ==================== TAB 2: MEALS LOGGING ==================== */}
+            {/* ==================== TAB 2: MEALS LOGGING (NO QUICK-ADD RECENT FOODS) ==================== */}
             {activeTab === "meals" && (
               <div className="space-y-3.5">
-                {/* Sticky/Top Meals Live Summary & Voice Controls */}
+                {/* Top Meals Summary & Voice Controls */}
                 <div className="bg-white dark:bg-slate-900 rounded-3xl p-3.5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1617,6 +1787,13 @@
                     </div>
 
                     <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => openComposer("breakfast")}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm transition"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" />
+                        <span>Add Food</span>
+                      </button>
                       <button
                         onClick={() => startVoiceListening("global")}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
@@ -1666,27 +1843,7 @@
                   </div>
                 </div>
 
-                {/* Quick-Add Recent Foods */}
-                {appState.recentFoods.length > 0 && (
-                  <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                      Quick-Add Recent Foods (Adds to Breakfast or tap inside a meal below)
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {appState.recentFoods.map((rf, i) => (
-                        <button
-                          key={i}
-                          onClick={() => addFoodsFromText("breakfast", rf.name, "Quick-added")}
-                          className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 dark:bg-slate-800 dark:hover:bg-emerald-500/20 dark:text-slate-200 transition"
-                        >
-                          + {rf.name} ({rf.calories} kcal)
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 5 Meal Category Cards */}
+                {/* 5 Meal Category Cards (Tapping input bar or + Add Food opens Full-Screen Composer) */}
                 {MEAL_CATEGORIES.map((cat) => {
                   const items = currentDayLog.meals[cat.id] || [];
                   const sub = mealSummaries.byMeal[cat.id] || { calories: 0, protein: 0, carbs: 0, fats: 0 };
@@ -1720,21 +1877,24 @@
                         </div>
                       </div>
 
-                      {/* Food Input + Per-Meal Voice Mic + Add Button */}
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (draft.trim()) addFoodsFromText(cat.id, draft);
-                        }}
-                        className="flex items-center gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={draft}
-                          onChange={(e) => setDraftText(cat.id, e.target.value)}
-                          placeholder={`Add ${cat.label.toLowerCase()} (e.g. 2 boiled eggs and 1 cup rice)...`}
-                          className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        />
+                      {/* Trigger Bar -> Opens Spacious Full-Screen Add Food Composer */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openComposer(cat.id)}
+                          className="flex-1 min-w-0 text-left bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm transition truncate"
+                        >
+                          {draft ? (
+                            <span className="font-semibold text-slate-900 dark:text-white">
+                              Draft: {draft}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">
+                              Tap to type {cat.label.toLowerCase()} in full screen...
+                            </span>
+                          )}
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => startVoiceListening(cat.id)}
@@ -1747,13 +1907,16 @@
                         >
                           <Icon name="mic" className="w-4 h-4" />
                         </button>
+
                         <button
-                          type="submit"
-                          className="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm shrink-0 transition"
+                          type="button"
+                          onClick={() => openComposer(cat.id)}
+                          className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm shrink-0 transition"
                         >
-                          Add
+                          <Icon name="plus" className="w-3.5 h-3.5" />
+                          <span>Add Food</span>
                         </button>
-                      </form>
+                      </div>
 
                       {/* Logged Items List */}
                       {items.length > 0 && (
@@ -2097,7 +2260,311 @@
             )}
           </main>
 
-          {/* BACKUP & RESTORE MODAL */}
+          {/* ==================== FULL-SCREEN ADD FOOD COMPOSER (100dvh) ==================== */}
+          {composerMealId && (
+            <div className="fixed inset-0 z-50 fullscreen-sheet bg-white dark:bg-slate-950 flex flex-col">
+              {/* Composer Top Header */}
+              <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 bg-white dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={closeComposer}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition"
+                >
+                  <Icon name="arrowLeft" className="w-4 h-4" />
+                  <span>Back</span>
+                </button>
+
+                <div className="text-center min-w-0">
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                    Add to {activeComposerCategory.label}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {formatDisplayDate(selectedDate)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startVoiceListening("composer")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                    listeningTarget === "composer"
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300"
+                  }`}
+                >
+                  <Icon name="mic" className="w-3.5 h-3.5" />
+                  <span>{listeningTarget === "composer" ? "Stop Mic" : "Speak"}</span>
+                </button>
+              </div>
+
+              {/* 1-Tap Meal Switcher Pills */}
+              <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200/70 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto">
+                {MEAL_CATEGORIES.map((cat) => {
+                  const selected = cat.id === composerMealId;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setComposerMealId(cat.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+                        selected
+                          ? "bg-emerald-500 text-white shadow-sm"
+                          : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700"
+                      }`}
+                    >
+                      <Icon name={cat.icon} className="w-3.5 h-3.5" />
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Spacious Full-Screen Typing Area + Live AI Macro Preview */}
+              <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 max-w-3xl w-full mx-auto">
+                {listeningTarget === "composer" && (
+                  <div className="p-3 rounded-2xl bg-indigo-600 text-white text-xs font-semibold flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {interimSpeech || "Listening... speak your food items clearly"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={stopVoiceListening}
+                      className="px-2.5 py-1 rounded-lg bg-white/20 font-bold shrink-0"
+                    >
+                      Done
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex-1 flex flex-col min-h-[200px]">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Type or Dictate Food Items
+                    </label>
+                    {activeComposerDraft && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftText(composerMealId, "")}
+                        className="text-xs font-semibold text-rose-500 hover:underline"
+                      >
+                        Clear text
+                      </button>
+                    )}
+                  </div>
+
+                  <textarea
+                    ref={composerTextareaRef}
+                    value={activeComposerDraft}
+                    onChange={(e) => setDraftText(composerMealId, e.target.value)}
+                    placeholder={`Type everything you ate for ${activeComposerCategory.label.toLowerCase()}...\n\nExamples:\n• 2 boiled eggs and 1 cup cooked rice\n• 150g grilled chicken breast, 1 banana\n• 1 bowl tinolang manok at 1 cup kanin`}
+                    className="flex-1 w-full resize-none rounded-3xl bg-slate-50 dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 p-4 text-base sm:text-lg font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none leading-relaxed"
+                  />
+                </div>
+
+                {/* Live AI Macro Calculation Preview */}
+                <div className="rounded-3xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      Live AI Macro Preview ({composerPreview.items.length} {composerPreview.items.length === 1 ? "item" : "items"})
+                    </span>
+                    <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                      {composerPreview.calories} kcal
+                    </span>
+                  </div>
+
+                  {composerPreview.items.length === 0 ? (
+                    <p className="text-xs text-slate-400">
+                      Separate multiple foods with commas, new lines, or "and" — macros calculate automatically as you type.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {composerPreview.items.map((it, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 bg-white dark:bg-slate-800/80 rounded-2xl px-3 py-2 border border-slate-200/60 dark:border-slate-700/60 text-xs"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {it.name}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 shrink-0">
+                            <strong className="text-emerald-600 dark:text-emerald-400">{it.calories} kcal</strong>
+                            {" · "}P:{it.protein}g C:{it.carbs}g F:{it.fats}g
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Prominent Bottom Add Button Bar */}
+              <div className="p-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      Total: {composerPreview.calories} kcal
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                      P: {composerPreview.protein}g · C: {composerPreview.carbs}g · F: {composerPreview.fats}g
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!activeComposerDraft.trim()}
+                    onClick={submitComposerFood}
+                    className={`px-7 py-3.5 rounded-2xl text-sm font-extrabold shadow-md transition shrink-0 ${
+                      activeComposerDraft.trim()
+                        ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/25"
+                        : "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none"
+                    }`}
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== INTERACTIVE CLICKABLE CALENDAR DATE PICKER MODAL ==================== */}
+          {showCalendarModal && (
+            <div
+              onClick={() => setShowCalendarModal(false)}
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4"
+              >
+                {/* Calendar Header */}
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                    <Icon name="calendar" className="w-4 h-4 text-emerald-500" />
+                    <span>Choose Date</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowCalendarModal(false)}
+                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  >
+                    <Icon name="x" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Month & Year Selectors + Prev/Next Month Arrows */}
+                <div className="flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftCalendarMonth(-1)}
+                    aria-label="Previous month"
+                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                  >
+                    <Icon name="chevronLeft" className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex items-center gap-1.5 flex-1 justify-center">
+                    <select
+                      value={calendarView.month}
+                      onChange={(e) => setCalendarView((v) => ({ ...v, month: Number(e.target.value) }))}
+                      className="bg-slate-100 dark:bg-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none"
+                    >
+                      {MONTH_NAMES.map((mName, idx) => (
+                        <option key={mName} value={idx}>{mName}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={calendarView.year}
+                      onChange={(e) => setCalendarView((v) => ({ ...v, year: Number(e.target.value) }))}
+                      className="bg-slate-100 dark:bg-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none"
+                    >
+                      {yearOptions.map((yr) => (
+                        <option key={yr} value={yr}>{yr}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => shiftCalendarMonth(1)}
+                    aria-label="Next month"
+                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                  >
+                    <Icon name="chevronRight" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Weekday Headers */}
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {WEEKDAY_LABELS.map((wd) => (
+                    <span key={wd} className="text-[10px] font-bold uppercase text-slate-400 py-1">
+                      {wd}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Clickable Day Grid */}
+                <div className="grid grid-cols-7 gap-1">
+                  {calendarDays.map((cell, idx) => {
+                    if (!cell) {
+                      return <div key={`empty_${idx}`} className="h-10" />;
+                    }
+                    const isSelected = cell.key === selectedDate;
+                    const isToday = cell.key === getLocalDateKey();
+
+                    return (
+                      <button
+                        key={cell.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(cell.key);
+                          setShowCalendarModal(false);
+                        }}
+                        className={`h-10 rounded-xl flex flex-col items-center justify-center relative text-xs font-bold transition ${
+                          isSelected
+                            ? "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30"
+                            : isToday
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/40"
+                            : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                        }`}
+                      >
+                        <span>{cell.day}</span>
+                        {cell.hasData && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                              isSelected ? "bg-white" : "bg-emerald-500"
+                            }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Footer Quick Jump to Today */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                    <span>Logged meals/water</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getLocalDateKey();
+                      setSelectedDate(today);
+                      setShowCalendarModal(false);
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 transition"
+                  >
+                    Jump to Today
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== BACKUP & RESTORE MODAL ==================== */}
           {showBackupModal && (
             <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
               <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
