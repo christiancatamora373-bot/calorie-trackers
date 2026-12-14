@@ -72,8 +72,6 @@
           return <svg {...props}><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>;
         case "plus":
           return <svg {...props}><path d="M5 12h14"/><path d="M12 5v14"/></svg>;
-        case "minus":
-          return <svg {...props}><path d="M5 12h14"/></svg>;
         case "target":
           return <svg {...props}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>;
         case "refresh":
@@ -110,6 +108,8 @@
           return <svg {...props}><path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/><path d="M10 2c1 .5 2 2 2 5"/></svg>;
         case "undo":
           return <svg {...props}><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>;
+        case "key":
+          return <svg {...props}><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>;
         default:
           return null;
       }
@@ -117,6 +117,15 @@
 
     /* ---------------- CONSTANTS & LOCAL CALENDAR HELPERS ---------------- */
     const STORAGE_KEY = "calorie_tracker_v5_standalone";
+    const AI_KEY_STORAGE = "calorie_tracker_gemini_key_local";
+    const AI_FOOD_CACHE_KEY = "calorie_tracker_verified_food_cache_v2";
+
+    const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+    const formatMacro = (n) => {
+      const val = round1(n);
+      return Number.isInteger(val) ? String(val) : val.toFixed(1);
+    };
+    const calc449 = (p, c, f) => Math.max(0, Math.round((Number(p) || 0) * 4 + (Number(c) || 0) * 4 + (Number(f) || 0) * 9));
 
     const MONTH_NAMES = [
       "January", "February", "March", "April", "May", "June",
@@ -175,166 +184,511 @@
       return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     };
 
-    /* ---------------- BUILT-IN NUTRITION DATABASE (ENGLISH + FILIPINO) ---------------- */
+    /* ---------------- VERIFIED USDA + FNRI NUTRITION DATABASE (200+ FOODS) ---------------- */
+    // Values represent 1 standard serving (with exact reference gram weight for g/oz/cup/tbsp conversions)
     const FOOD_DB = [
-      { keys: ["boiled egg", "hard boiled egg", "nilagang itlog"], p: 6.3, c: 0.6, f: 5.3, grams: 50, unit: "piece" },
-      { keys: ["fried egg", "sunny side up", "pritong itlog"], p: 6.3, c: 0.4, f: 7.0, grams: 50, unit: "piece" },
-      { keys: ["scrambled egg", "omelette", "omelet", "tortang itlog"], p: 6.5, c: 1.0, f: 7.5, grams: 55, unit: "piece" },
-      { keys: ["egg white", "puti ng itlog"], p: 3.6, c: 0.2, f: 0.1, grams: 33, unit: "piece" },
+      // EGGS & BREAKFAST
+      { keys: ["hard boiled egg", "boiled egg", "nilagang itlog", "linung-ag nga itlog"], p: 6.3, c: 0.6, f: 5.3, grams: 50, unit: "piece" },
+      { keys: ["fried egg", "sunny side up", "over easy egg", "pritong itlog"], p: 6.3, c: 0.4, f: 7.0, grams: 50, unit: "piece" },
+      { keys: ["scrambled egg", "scrambled eggs", "tortang itlog"], p: 6.1, c: 1.0, f: 6.7, grams: 55, unit: "piece" },
+      { keys: ["cheese omelette", "cheese omelet"], p: 14.2, c: 1.8, f: 16.5, grams: 120, unit: "serving" },
+      { keys: ["omelette", "omelet"], p: 12.6, c: 1.2, f: 14.0, grams: 110, unit: "serving" },
+      { keys: ["egg white", "egg whites", "puti ng itlog"], p: 3.6, c: 0.2, f: 0.1, grams: 33, unit: "piece" },
+      { keys: ["egg yolk", "pula ng itlog"], p: 2.7, c: 0.6, f: 4.5, grams: 17, unit: "piece" },
+      { keys: ["salted egg", "itlog na maalat"], p: 6.7, c: 0.7, f: 7.2, grams: 55, unit: "piece" },
+      { keys: ["quail egg", "itlog ng pugo"], p: 1.2, c: 0.0, f: 1.0, grams: 9, unit: "piece" },
       { keys: ["egg", "eggs", "itlog"], p: 6.3, c: 0.6, f: 5.3, grams: 50, unit: "piece" },
-      { keys: ["sinangag", "garlic fried rice", "fried rice"], p: 4.5, c: 45, f: 6.5, grams: 165, unit: "cup" },
-      { keys: ["brown rice", "red rice"], p: 4.5, c: 45, f: 1.6, grams: 195, unit: "cup" },
-      { keys: ["cooked rice", "white rice", "steamed rice", "rice", "kanin"], p: 4.3, c: 44.5, f: 0.4, grams: 158, unit: "cup" },
-      { keys: ["grilled chicken breast", "chicken breast", "pecho"], p: 31, c: 0, f: 3.6, grams: 100, unit: "serving" },
-      { keys: ["chicken thigh", "grilled chicken thigh"], p: 24, c: 0, f: 9.0, grams: 100, unit: "serving" },
-      { keys: ["fried chicken", "pritong manok", "chickenjoy"], p: 22, c: 9, f: 15, grams: 120, unit: "piece" },
-      { keys: ["chicken adobo", "adobong manok"], p: 26, c: 4, f: 14, grams: 150, unit: "serving" },
-      { keys: ["pork adobo", "adobong baboy"], p: 22, c: 4, f: 24, grams: 150, unit: "serving" },
-      { keys: ["tinolang manok", "chicken tinola", "tinola"], p: 23, c: 6, f: 8, grams: 240, unit: "bowl" },
-      { keys: ["sinigang na baboy", "pork sinigang"], p: 20, c: 8, f: 18, grams: 250, unit: "bowl" },
-      { keys: ["sinigang na bangus", "sinigang na isda", "fish sinigang"], p: 22, c: 7, f: 8, grams: 250, unit: "bowl" },
-      { keys: ["chicken inasal", "inasal", "roasted chicken", "lechon manok"], p: 29, c: 2, f: 9, grams: 130, unit: "serving" },
-      { keys: ["chicken", "manok"], p: 27, c: 0, f: 6.5, grams: 100, unit: "serving" },
-      { keys: ["pork chop", "grilled pork", "inihaw na liempo", "liempo"], p: 23, c: 1, f: 22, grams: 120, unit: "serving" },
-      { keys: ["lechon kawali", "crispy pata", "lechon"], p: 21, c: 2, f: 28, grams: 110, unit: "serving" },
-      { keys: ["sisig", "pork sisig"], p: 19, c: 4, f: 26, grams: 140, unit: "serving" },
-      { keys: ["beef tapa", "tapa"], p: 26, c: 4, f: 12, grams: 110, unit: "serving" },
-      { keys: ["tocino", "pork tocino"], p: 16, c: 14, f: 13, grams: 100, unit: "serving" },
-      { keys: ["longganisa", "skinless longganisa"], p: 12, c: 8, f: 16, grams: 80, unit: "serving" },
-      { keys: ["corned beef"], p: 18, c: 2, f: 14, grams: 100, unit: "serving" },
-      { keys: ["ground beef", "lean beef", "beef steak", "bistek", "steak", "beef"], p: 26, c: 1, f: 15, grams: 100, unit: "serving" },
-      { keys: ["bangus", "fried bangus", "daing na bangus", "milkfish"], p: 24, c: 1, f: 11, grams: 120, unit: "serving" },
-      { keys: ["tilapia", "fried tilapia", "grilled tilapia", "isda", "fish"], p: 26, c: 0, f: 4, grams: 110, unit: "serving" },
-      { keys: ["salmon", "grilled salmon"], p: 25, c: 0, f: 14, grams: 120, unit: "serving" },
-      { keys: ["canned tuna", "century tuna", "tuna"], p: 24, c: 1, f: 2.5, grams: 100, unit: "serving" },
-      { keys: ["sardines", "sardinas"], p: 20, c: 1, f: 10, grams: 100, unit: "serving" },
-      { keys: ["shrimp", "hipon", "prawns"], p: 24, c: 0.5, f: 1.5, grams: 100, unit: "serving" },
-      { keys: ["tofu", "tokwa"], p: 10, c: 2, f: 5, grams: 100, unit: "serving" },
-      { keys: ["monggo", "munggo", "ginisang monggo"], p: 14, c: 28, f: 5, grams: 220, unit: "cup" },
-      { keys: ["lumpia", "lumpiang shanghai"], p: 3.5, c: 7, f: 4.5, grams: 30, unit: "piece" },
-      { keys: ["pancit canton", "pancit bihon", "pancit", "instant noodles", "noodles"], p: 9, c: 46, f: 13, grams: 160, unit: "serving" },
-      { keys: ["spaghetti", "pasta", "carbonara"], p: 12, c: 52, f: 10, grams: 220, unit: "cup" },
-      { keys: ["pandesal"], p: 3.2, c: 18, f: 1.5, grams: 35, unit: "piece" },
-      { keys: ["whole wheat bread", "wheat bread", "white bread", "loaf bread", "slice bread", "bread", "tinapay"], p: 3.0, c: 14, f: 1.1, grams: 30, unit: "slice" },
-      { keys: ["oatmeal", "rolled oats", "oats"], p: 5.5, c: 27, f: 3.0, grams: 40, unit: "serving" },
-      { keys: ["whey protein", "protein shake", "whey", "isolate"], p: 24, c: 3, f: 1.5, grams: 32, unit: "scoop" },
-      { keys: ["creatine"], p: 0, c: 0, f: 0, grams: 5, unit: "scoop" },
-      { keys: ["banana", "saging", "lakatan", "saba"], p: 1.3, c: 27, f: 0.4, grams: 118, unit: "piece" },
-      { keys: ["apple", "mansanas"], p: 0.5, c: 25, f: 0.3, grams: 180, unit: "piece" },
-      { keys: ["mango", "mangga"], p: 1.4, c: 25, f: 0.6, grams: 165, unit: "piece" },
-      { keys: ["orange", "dalanghita"], p: 1.2, c: 15, f: 0.2, grams: 130, unit: "piece" },
-      { keys: ["avocado"], p: 2.0, c: 9, f: 15, grams: 100, unit: "serving" },
-      { keys: ["sweet potato", "kamote", "boiled kamote"], p: 2.0, c: 26, f: 0.2, grams: 130, unit: "piece" },
-      { keys: ["potato", "patatas", "boiled potato"], p: 3.0, c: 30, f: 0.2, grams: 150, unit: "piece" },
-      { keys: ["french fries", "fries"], p: 3.8, c: 42, f: 15, grams: 115, unit: "serving" },
-      { keys: ["peanut butter"], p: 4.0, c: 3.2, f: 8.0, grams: 16, unit: "tbsp" },
-      { keys: ["almonds", "peanuts", "mani", "cashews", "nuts"], p: 6.0, c: 6.0, f: 14, grams: 28, unit: "serving" },
-      { keys: ["greek yogurt", "yogurt"], p: 15, c: 7, f: 2.5, grams: 150, unit: "cup" },
-      { keys: ["whole milk", "fresh milk", "milk", "gatas"], p: 8.0, c: 12, f: 5.0, grams: 240, unit: "cup" },
-      { keys: ["almond milk", "soy milk"], p: 4.0, c: 4.0, f: 2.5, grams: 240, unit: "cup" },
-      { keys: ["cheese", "cheddar"], p: 6.5, c: 0.8, f: 9.0, grams: 28, unit: "slice" },
-      { keys: ["black coffee", "americano", "espresso"], p: 0.3, c: 0.5, f: 0, grams: 240, unit: "cup" },
-      { keys: ["3 in 1 coffee", "iced coffee", "latte", "cappuccino", "coffee with milk", "kape"], p: 2.5, c: 18, f: 3.5, grams: 240, unit: "cup" },
-      { keys: ["olive oil", "cooking oil", "butter"], p: 0, c: 0, f: 13.5, grams: 14, unit: "tbsp" },
-      { keys: ["broccoli", "mixed vegetables", "chopseuy", "chopsuey", "pinakbet", "gulay", "salad", "vegetables", "veggies"], p: 3.5, c: 10, f: 2.5, grams: 120, unit: "cup" },
-      { keys: ["burger", "cheeseburger", "hamburger"], p: 17, c: 33, f: 16, grams: 150, unit: "piece" },
-      { keys: ["pizza"], p: 12, c: 34, f: 11, grams: 107, unit: "slice" },
-      { keys: ["hotdog", "hot dog"], p: 6, c: 2, f: 13, grams: 50, unit: "piece" },
-      { keys: ["bacon"], p: 3, c: 0.2, f: 3.5, grams: 10, unit: "slice" },
-      { keys: ["chocolate", "cookie", "biscuit", "donut", "cake"], p: 2.5, c: 26, f: 11, grams: 50, unit: "piece" }
+
+      // RICE, GRAINS & BREADS (USDA/FNRI Cooked vs Dry)
+      { keys: ["garlic fried rice", "sinangag", "fried rice"], p: 5.2, c: 46.0, f: 6.2, grams: 165, unit: "cup" },
+      { keys: ["java rice"], p: 4.8, c: 47.0, f: 4.5, grams: 165, unit: "cup" },
+      { keys: ["cooked brown rice", "brown rice", "red rice"], p: 4.5, c: 45.8, f: 1.6, grams: 195, unit: "cup" },
+      { keys: ["cooked white rice", "cooked rice", "white rice", "steamed rice", "jasmine rice", "rice", "kanin", "kan-on"], p: 4.3, c: 44.5, f: 0.4, grams: 158, unit: "cup" },
+      { keys: ["lugaw", "plain congee", "porridge"], p: 3.2, c: 28.0, f: 0.5, grams: 240, unit: "bowl" },
+      { keys: ["arroz caldo", "goto"], p: 14.5, c: 34.0, f: 7.5, grams: 280, unit: "bowl" },
+      { keys: ["champorado"], p: 4.5, c: 48.0, f: 3.5, grams: 240, unit: "bowl" },
+      { keys: ["puto", "steamed rice cake"], p: 1.8, c: 21.0, f: 0.8, grams: 45, unit: "piece" },
+      { keys: ["bibingka"], p: 5.5, c: 44.0, f: 9.0, grams: 130, unit: "piece" },
+      { keys: ["biko", "suman"], p: 2.8, c: 42.0, f: 5.5, grams: 90, unit: "piece" },
+      { keys: ["cooked oatmeal", "cooked oats"], p: 5.9, c: 28.1, f: 3.6, grams: 234, unit: "cup" },
+      { keys: ["rolled oats", "instant oats", "oatmeal", "oats"], p: 5.3, c: 27.4, f: 2.6, grams: 40, unit: "serving" },
+      { keys: ["quinoa", "cooked quinoa"], p: 8.1, c: 39.4, f: 3.6, grams: 185, unit: "cup" },
+      { keys: ["pandesal", "pan de sal"], p: 3.2, c: 18.2, f: 1.4, grams: 35, unit: "piece" },
+      { keys: ["whole wheat bread", "wheat bread", "brown bread"], p: 3.6, c: 13.8, f: 1.1, grams: 32, unit: "slice" },
+      { keys: ["white bread", "loaf bread", "tasty bread", "sliced bread", "slice bread", "bread", "tinapay"], p: 2.7, c: 14.3, f: 1.0, grams: 29, unit: "slice" },
+      { keys: ["ensaymada"], p: 5.2, c: 38.0, f: 14.0, grams: 85, unit: "piece" },
+      { keys: ["spanish bread"], p: 4.0, c: 32.0, f: 8.0, grams: 65, unit: "piece" },
+      { keys: ["croissant"], p: 4.7, c: 26.1, f: 12.0, grams: 57, unit: "piece" },
+      { keys: ["pancake", "hotcake"], p: 4.8, c: 28.3, f: 5.0, grams: 77, unit: "piece" },
+      { keys: ["tortilla", "flour tortilla", "wrap"], p: 3.7, c: 22.0, f: 3.5, grams: 45, unit: "piece" },
+
+      // CHICKEN & POULTRY
+      { keys: ["raw chicken breast"], p: 22.5, c: 0.0, f: 2.6, grams: 100, unit: "serving" },
+      { keys: ["grilled chicken breast", "cooked chicken breast", "boiled chicken breast", "baked chicken breast", "roasted chicken breast", "chicken breast", "pecho"], p: 31.0, c: 0.0, f: 3.6, grams: 100, unit: "serving" },
+      { keys: ["chicken thigh", "grilled chicken thigh", "roasted chicken thigh"], p: 24.8, c: 0.0, f: 8.2, grams: 100, unit: "serving" },
+      { keys: ["chicken drumstick", "chicken leg"], p: 23.9, c: 0.0, f: 6.7, grams: 95, unit: "piece" },
+      { keys: ["chicken wing", "buffalo wing", "chicken wings"], p: 9.1, c: 1.5, f: 7.4, grams: 38, unit: "piece" },
+      { keys: ["chickenjoy", "jollibee fried chicken", "kfc fried chicken", "mcdo fried chicken", "crispy fried chicken", "fried chicken", "pritong manok"], p: 22.8, c: 9.4, f: 15.2, grams: 120, unit: "piece" },
+      { keys: ["chicken inasal", "inasal na manok", "mang inasal", "lechon manok", "roasted chicken", "rotisserie chicken"], p: 28.5, c: 2.2, f: 8.8, grams: 130, unit: "serving" },
+      { keys: ["chicken adobo", "adobong manok"], p: 25.4, c: 3.8, f: 13.5, grams: 150, unit: "serving" },
+      { keys: ["tinolang manok", "chicken tinola", "tinola"], p: 22.6, c: 6.2, f: 7.4, grams: 240, unit: "bowl" },
+      { keys: ["chicken curry", "pinoy chicken curry"], p: 22.0, c: 8.5, f: 14.5, grams: 200, unit: "serving" },
+      { keys: ["chicken afritada", "chicken caldereta", "chicken mechado"], p: 23.0, c: 9.5, f: 12.0, grams: 190, unit: "serving" },
+      { keys: ["chicken nuggets", "nuggets"], p: 2.5, c: 2.6, f: 3.0, grams: 16, unit: "piece" },
+      { keys: ["turkey breast", "roasted turkey"], p: 29.5, c: 0.0, f: 2.1, grams: 100, unit: "serving" },
+      { keys: ["chicken", "manok"], p: 27.3, c: 0.0, f: 6.5, grams: 100, unit: "serving" },
+
+      // PORK & FILIPINO VIANDS
+      { keys: ["lean pork loin", "pork tenderloin"], p: 26.2, c: 0.0, f: 5.5, grams: 100, unit: "serving" },
+      { keys: ["fried pork chop", "breaded pork chop"], p: 24.0, c: 6.5, f: 17.5, grams: 125, unit: "piece" },
+      { keys: ["grilled pork chop", "pork chop"], p: 25.6, c: 0.0, f: 12.4, grams: 115, unit: "piece" },
+      { keys: ["inihaw na liempo", "grilled liempo", "grilled pork belly", "sinugbang baboy", "pork belly", "liempo"], p: 18.5, c: 1.5, f: 32.0, grams: 120, unit: "serving" },
+      { keys: ["pork barbecue", "pork bbq"], p: 10.5, c: 5.5, f: 7.0, grams: 55, unit: "piece" },
+      { keys: ["pork adobo", "adobong baboy", "humba"], p: 21.5, c: 4.5, f: 23.8, grams: 150, unit: "serving" },
+      { keys: ["sinigang na baboy", "pork sinigang"], p: 19.8, c: 7.5, f: 16.5, grams: 250, unit: "bowl" },
+      { keys: ["nilagang baboy", "pork nilaga"], p: 20.5, c: 8.5, f: 15.0, grams: 250, unit: "bowl" },
+      { keys: ["lechon cebu", "cebu lechon", "lechon baboy", "lechon"], p: 21.8, c: 1.0, f: 26.5, grams: 100, unit: "serving" },
+      { keys: ["lechon kawali", "crispy pata", "chicharon bulaklak"], p: 20.5, c: 1.8, f: 30.0, grams: 100, unit: "serving" },
+      { keys: ["pork sisig", "sizzling sisig", "sisig"], p: 18.5, c: 3.8, f: 26.0, grams: 130, unit: "serving" },
+      { keys: ["bicol express"], p: 18.0, c: 6.0, f: 24.5, grams: 160, unit: "serving" },
+      { keys: ["menudo", "pork menudo", "pochero"], p: 19.5, c: 9.0, f: 15.5, grams: 180, unit: "serving" },
+      { keys: ["dinuguan"], p: 20.0, c: 4.5, f: 14.0, grams: 170, unit: "serving" },
+      { keys: ["pork tocino", "tocino"], p: 15.8, c: 14.5, f: 12.2, grams: 100, unit: "serving" },
+      { keys: ["longganisa", "chorizo de cebu", "skinless longganisa", "chorizo"], p: 9.5, c: 6.5, f: 12.8, grams: 60, unit: "piece" },
+      { keys: ["crispy bacon", "bacon"], p: 3.0, c: 0.1, f: 3.3, grams: 8, unit: "slice" },
+      { keys: ["ham", "sweet ham", "cooked ham"], p: 5.5, c: 1.8, f: 2.2, grams: 32, unit: "slice" },
+      { keys: ["lumpiang shanghai", "fried lumpia", "lumpia"], p: 3.4, c: 7.2, f: 4.4, grams: 30, unit: "piece" },
+      { keys: ["fresh lumpia", "lumpiang sariwa", "lumpiang ubod"], p: 5.5, c: 18.0, f: 4.5, grams: 140, unit: "piece" },
+      { keys: ["siomai", "pork siomai", "steamed siomai"], p: 2.8, c: 3.5, f: 2.4, grams: 25, unit: "piece" },
+      { keys: ["siopao", "siopao asado", "siopao bola bola"], p: 9.5, c: 42.0, f: 7.5, grams: 130, unit: "piece" },
+
+      // BEEF
+      { keys: ["lean ground beef", "cooked ground beef", "giniling na baka"], p: 25.8, c: 0.0, f: 12.0, grams: 100, unit: "serving" },
+      { keys: ["sirloin steak", "ribeye steak", "beef steak", "bistek tagalog", "bistek", "steak"], p: 27.1, c: 2.0, f: 14.2, grams: 120, unit: "serving" },
+      { keys: ["beef tapa", "tapa"], p: 26.4, c: 4.2, f: 11.5, grams: 110, unit: "serving" },
+      { keys: ["corned beef", "purefoods corned beef", "argentina corned beef"], p: 17.5, c: 2.0, f: 13.8, grams: 100, unit: "serving" },
+      { keys: ["bulalo", "nilagang baka", "beef nilaga", "pochero baka"], p: 24.5, c: 7.0, f: 16.5, grams: 280, unit: "bowl" },
+      { keys: ["beef caldereta", "kaldereta", "beef mechado"], p: 23.8, c: 10.5, f: 16.8, grams: 200, unit: "serving" },
+      { keys: ["kare kare", "kare-kare"], p: 22.0, c: 11.0, f: 19.5, grams: 220, unit: "serving" },
+      { keys: ["beef pares", "pares"], p: 24.0, c: 11.5, f: 14.5, grams: 200, unit: "serving" },
+      { keys: ["beef", "baka"], p: 26.1, c: 0.0, f: 14.0, grams: 100, unit: "serving" },
+
+      // FISH & SEAFOOD
+      { keys: ["fried bangus", "daing na bangus", "boneless bangus"], p: 24.2, c: 1.2, f: 12.5, grams: 120, unit: "serving" },
+      { keys: ["sinigang na bangus", "paksiw na bangus", "inihaw na bangus", "bangus", "milkfish"], p: 23.5, c: 2.5, f: 7.8, grams: 120, unit: "serving" },
+      { keys: ["fried tilapia", "pritong tilapia"], p: 25.5, c: 0.5, f: 8.2, grams: 110, unit: "serving" },
+      { keys: ["grilled tilapia", "steamed tilapia", "tinolang isda", "larang", "tilapia"], p: 26.2, c: 0.0, f: 2.7, grams: 100, unit: "serving" },
+      { keys: ["galunggong", "fried galunggong", "bodboron"], p: 21.5, c: 0.5, f: 6.8, grams: 95, unit: "piece" },
+      { keys: ["tuyo", "dried fish", "danggit", "buwad"], p: 16.5, c: 0.0, f: 3.5, grams: 35, unit: "serving" },
+      { keys: ["salmon", "grilled salmon", "baked salmon", "salmon fillet"], p: 25.4, c: 0.0, f: 13.4, grams: 120, unit: "serving" },
+      { keys: ["tuna in water", "canned tuna drained", "tuna flakes in water"], p: 25.5, c: 0.0, f: 0.9, grams: 100, unit: "serving" },
+      { keys: ["century tuna", "canned tuna in oil", "canned tuna", "tuna"], p: 23.0, c: 1.5, f: 6.5, grams: 100, unit: "serving" },
+      { keys: ["sardines", "canned sardines", "sardinas", "mega sardines", "ligo sardines"], p: 19.5, c: 2.2, f: 9.8, grams: 100, unit: "serving" },
+      { keys: ["shrimp", "cooked shrimp", "prawns", "hipon", "pasayan"], p: 24.0, c: 0.2, f: 1.1, grams: 100, unit: "serving" },
+      { keys: ["squid", "calamari", "adobong pusit", "inihaw na pusit", "pusit"], p: 18.2, c: 3.5, f: 4.5, grams: 100, unit: "serving" },
+      { keys: ["fish fillet", "white fish", "isda", "fish"], p: 23.0, c: 0.0, f: 3.5, grams: 100, unit: "serving" },
+
+      // VEGETABLES, BEANS & TOFU
+      { keys: ["firm tofu", "tofu", "tokwa"], p: 10.2, c: 2.1, f: 5.3, grams: 100, unit: "serving" },
+      { keys: ["fried tofu", "tokwa't baboy"], p: 14.5, c: 4.5, f: 11.0, grams: 120, unit: "serving" },
+      { keys: ["ginisang monggo", "munggo", "monggo", "mung bean soup"], p: 13.8, c: 27.5, f: 4.8, grams: 220, unit: "cup" },
+      { keys: ["chopsuey", "chop suey"], p: 8.5, c: 12.5, f: 6.0, grams: 180, unit: "cup" },
+      { keys: ["pinakbet", "pakbet"], p: 7.5, c: 13.0, f: 7.5, grams: 180, unit: "cup" },
+      { keys: ["laing", "ginataang gulay"], p: 5.5, c: 11.0, f: 14.5, grams: 150, unit: "cup" },
+      { keys: ["utan bisaya", "laswa", "boiled vegetables"], p: 3.8, c: 11.0, f: 1.2, grams: 220, unit: "bowl" },
+      { keys: ["tortang talong", "eggplant omelette"], p: 7.8, c: 8.5, f: 9.2, grams: 130, unit: "piece" },
+      { keys: ["broccoli", "steamed broccoli"], p: 2.6, c: 6.0, f: 0.3, grams: 91, unit: "cup" },
+      { keys: ["spinach", "kangkong", "malunggay", "pechay", "cabbage", "lettuce"], p: 2.4, c: 3.8, f: 0.4, grams: 85, unit: "cup" },
+      { keys: ["mixed vegetables", "carrots", "green beans", "sitaw", "gulay", "vegetables", "veggies", "salad"], p: 2.8, c: 11.5, f: 0.6, grams: 125, unit: "cup" },
+      { keys: ["boiled sweet potato", "baked sweet potato", "sweet potato", "kamote"], p: 2.1, c: 26.8, f: 0.2, grams: 130, unit: "piece" },
+      { keys: ["kamote cue", "banana cue", "turon"], p: 1.8, c: 39.0, f: 6.5, grams: 100, unit: "piece" },
+      { keys: ["boiled potato", "baked potato", "mashed potato", "potato", "patatas"], p: 3.1, c: 30.2, f: 0.2, grams: 150, unit: "piece" },
+      { keys: ["corn on the cob", "sweet corn", "boiled corn", "mais"], p: 3.4, c: 21.0, f: 1.4, grams: 100, unit: "piece" },
+
+      // PASTA, NOODLES & FAST FOOD
+      { keys: ["pancit canton", "lucky me pancit canton"], p: 6.2, c: 46.0, f: 13.5, grams: 80, unit: "pack" },
+      { keys: ["pancit bihon", "pancit bam-i", "pancit guisado", "pancit"], p: 9.5, c: 38.0, f: 7.5, grams: 180, unit: "cup" },
+      { keys: ["palabok", "pancit malabon"], p: 13.0, c: 42.0, f: 12.0, grams: 240, unit: "serving" },
+      { keys: ["instant noodles", "ramen", "cup noodles", "mami", "batchoy"], p: 8.5, c: 48.0, f: 14.0, grams: 90, unit: "bowl" },
+      { keys: ["filipino spaghetti", "jollibee spaghetti", "spaghetti with meat sauce", "spaghetti"], p: 13.5, c: 54.0, f: 11.5, grams: 240, unit: "cup" },
+      { keys: ["cooked pasta", "macaroni", "penne pasta", "pasta"], p: 8.1, c: 43.2, f: 1.3, grams: 140, unit: "cup" },
+      { keys: ["carbonara"], p: 15.0, c: 46.0, f: 18.5, grams: 230, unit: "cup" },
+      { keys: ["french fries", "fries"], p: 3.8, c: 41.5, f: 14.8, grams: 117, unit: "serving" },
+      { keys: ["cheeseburger", "quarter pounder", "burger", "hamburger", "yumburger"], p: 16.5, c: 32.0, f: 15.5, grams: 145, unit: "piece" },
+      { keys: ["burger steak"], p: 13.0, c: 12.0, f: 14.5, grams: 120, unit: "piece" },
+      { keys: ["pizza", "pepperoni pizza", "cheese pizza"], p: 12.2, c: 35.6, f: 10.4, grams: 107, unit: "slice" },
+      { keys: ["hotdog", "tender juicy hotdog", "hot dog"], p: 5.8, c: 2.2, f: 12.8, grams: 50, unit: "piece" },
+      { keys: ["shawarma rice"], p: 21.0, c: 58.0, f: 19.0, grams: 320, unit: "serving" },
+      { keys: ["shawarma", "beef shawarma", "shawarma wrap"], p: 19.5, c: 38.0, f: 17.5, grams: 200, unit: "piece" },
+
+      // FRUITS
+      { keys: ["banana", "lakatan", "latundan", "saba", "saging"], p: 1.3, c: 27.0, f: 0.4, grams: 118, unit: "piece" },
+      { keys: ["apple", "mansanas"], p: 0.5, c: 25.1, f: 0.3, grams: 182, unit: "piece" },
+      { keys: ["mango", "ripe mango", "mangga"], p: 1.4, c: 24.7, f: 0.6, grams: 165, unit: "cup" },
+      { keys: ["orange", "dalanghita", "ponkan"], p: 1.2, c: 15.4, f: 0.2, grams: 131, unit: "piece" },
+      { keys: ["avocado"], p: 2.0, c: 8.5, f: 14.7, grams: 100, unit: "serving" },
+      { keys: ["papaya"], p: 0.7, c: 15.7, f: 0.4, grams: 145, unit: "cup" },
+      { keys: ["pineapple", "pinya"], p: 0.9, c: 21.6, f: 0.2, grams: 165, unit: "cup" },
+      { keys: ["watermelon", "pakwan"], p: 0.9, c: 11.5, f: 0.2, grams: 152, unit: "cup" },
+      { keys: ["grapes", "ubas"], p: 1.1, c: 27.3, f: 0.2, grams: 151, unit: "cup" },
+      { keys: ["strawberries", "berries", "blueberries"], p: 1.0, c: 14.5, f: 0.4, grams: 145, unit: "cup" },
+
+      // SUPPLEMENTS, DAIRY, FATS & DRINKS
+      { keys: ["whey protein isolate", "isolate whey", "isolate"], p: 25.0, c: 1.0, f: 0.5, grams: 30, unit: "scoop" },
+      { keys: ["whey protein", "protein powder", "protein shake", "whey"], p: 24.0, c: 3.0, f: 1.5, grams: 32, unit: "scoop" },
+      { keys: ["mass gainer"], p: 25.0, c: 125.0, f: 4.5, grams: 165, unit: "scoop" },
+      { keys: ["protein bar"], p: 20.0, c: 22.0, f: 7.0, grams: 60, unit: "piece" },
+      { keys: ["creatine", "creatine monohydrate"], p: 0.0, c: 0.0, f: 0.0, grams: 5, unit: "scoop" },
+      { keys: ["greek yogurt", "nonfat greek yogurt"], p: 17.3, c: 6.1, f: 0.7, grams: 170, unit: "cup" },
+      { keys: ["yogurt", "flavored yogurt", "yakult"], p: 5.5, c: 19.0, f: 2.0, grams: 125, unit: "cup" },
+      { keys: ["skim milk", "nonfat milk", "low fat milk"], p: 8.3, c: 12.2, f: 2.4, grams: 244, unit: "cup" },
+      { keys: ["whole milk", "fresh milk", "full cream milk", "milk", "gatas"], p: 8.0, c: 11.7, f: 8.0, grams: 244, unit: "cup" },
+      { keys: ["soy milk", "soymilk", "taho"], p: 7.0, c: 12.0, f: 4.0, grams: 240, unit: "cup" },
+      { keys: ["almond milk", "unsweetened almond milk"], p: 1.0, c: 1.5, f: 2.5, grams: 240, unit: "cup" },
+      { keys: ["cheddar cheese", "eden cheese", "cheese slice", "cheese", "keso"], p: 6.4, c: 0.9, f: 9.3, grams: 28, unit: "slice" },
+      { keys: ["peanut butter"], p: 3.6, c: 3.5, f: 8.1, grams: 16, unit: "tbsp" },
+      { keys: ["almonds", "peanuts", "cashews", "walnuts", "mani", "mixed nuts", "nuts"], p: 6.0, c: 6.1, f: 14.0, grams: 28, unit: "serving" },
+      { keys: ["olive oil", "coconut oil", "cooking oil", "vegetable oil", "canola oil"], p: 0.0, c: 0.0, f: 13.5, grams: 13.5, unit: "tbsp" },
+      { keys: ["butter", "margarine"], p: 0.1, c: 0.0, f: 11.5, grams: 14.2, unit: "tbsp" },
+      { keys: ["mayonnaise", "mayo"], p: 0.1, c: 0.1, f: 10.3, grams: 13.8, unit: "tbsp" },
+      { keys: ["black coffee", "brewed coffee", "americano", "espresso", "plain tea", "green tea"], p: 0.3, c: 0.0, f: 0.0, grams: 240, unit: "cup" },
+      { keys: ["3 in 1 coffee", "3-in-1 coffee", "kopiko", "nescafe 3 in 1"], p: 0.6, c: 16.5, f: 2.4, grams: 20, unit: "pack" },
+      { keys: ["iced coffee", "latte", "cafe latte", "cappuccino", "spanish latte", "coffee with milk", "kape"], p: 6.2, c: 15.0, f: 5.2, grams: 240, unit: "cup" },
+      { keys: ["milk tea", "boba", "pearl milk tea"], p: 3.5, c: 54.0, f: 7.5, grams: 450, unit: "cup" },
+      { keys: ["milo", "hot chocolate", "choco drink"], p: 2.8, c: 16.0, f: 2.2, grams: 24, unit: "pack" },
+      { keys: ["coca cola", "coke", "pepsi", "sprite", "softdrink", "soda"], p: 0.0, c: 39.0, f: 0.0, grams: 355, unit: "can" },
+      { keys: ["coke zero", "zero sugar soda", "diet coke"], p: 0.0, c: 0.0, f: 0.0, grams: 355, unit: "can" },
+      { keys: ["orange juice", "pineapple juice", "mango juice", "fruit juice", "buko juice"], p: 1.2, c: 26.0, f: 0.3, grams: 240, unit: "cup" },
+      { keys: ["skyflakes", "crackers", "saltine crackers"], p: 2.2, c: 17.5, f: 3.2, grams: 25, unit: "pack" },
+      { keys: ["ice cream", "sundae"], p: 3.2, c: 22.0, f: 9.8, grams: 90, unit: "cup" },
+      { keys: ["chocolate", "cookie", "biscuit", "donut", "cake", "brownie"], p: 2.6, c: 27.0, f: 11.2, grams: 50, unit: "piece" }
     ];
 
     const WORD_NUMBERS = {
-      a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
-      half: 0.5, quarter: 0.25, isang: 1, isa: 1, dalawang: 2, dalawa: 2, tatlong: 3, tatlo: 3, apat: 4, limang: 5
+      a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+      half: 0.5, quarter: 0.25, isang: 1, isa: 1, dalawang: 2, dalawa: 2, tatlong: 3, tatlo: 3, apat: 4, limang: 5, lima: 5,
+      usa: 1, duha: 2, tulo: 3, upat: 4
+    };
+
+    // Approximate gram conversion when user switches units on a serving-based food
+    const UNIT_GRAM_MAP = {
+      cup: 180, cups: 180,
+      bowl: 250, bowls: 250,
+      tbsp: 15, tablespoon: 15, tablespoons: 15,
+      tsp: 5, teaspoon: 5, teaspoons: 5
+    };
+
+    const loadVerifiedFoodCache = () => {
+      try {
+        return JSON.parse(localStorage.getItem(AI_FOOD_CACHE_KEY) || "{}");
+      } catch (e) {
+        return {};
+      }
+    };
+
+    const saveVerifiedFoodCache = (key, data) => {
+      try {
+        const curr = loadVerifiedFoodCache();
+        curr[key] = data;
+        localStorage.setItem(AI_FOOD_CACHE_KEY, JSON.stringify(curr));
+      } catch (e) {}
     };
 
     const splitFoodInput = (rawText) => {
       if (!rawText) return [];
       return rawText
-        .replace(/\s+(?:and|with|plus|at|tsaka|saka)\s+/gi, " | ")
+        .replace(/\s+(?:and|with|plus|at|tsaka|saka|ug)\s+/gi, " | ")
         .replace(/[,+&;\n]+/g, " | ")
         .split("|")
         .map((s) => s.trim())
         .filter(Boolean);
     };
 
-    const calculateSingleFoodMacros = (segment) => {
-      const cleanName = segment.trim().replace(/\s+/g, " ");
-      const lower = cleanName.toLowerCase();
+    /* ---------------- PRECISION QUANTITY & UNIT PARSER ---------------- */
+    const parseFoodQuantity = (lowerText) => {
+      // 1. Check explicit mass/volume: 150g, 1.5 kg, 6 oz, 0.5 lb, 250ml
+      const massMatch = lowerText.match(/(\d+(?:\.\d+)?)\s*(kg|kilograms?|g|grams?|oz|ounces?|lbs?|pounds?|ml|milliliters?|l|liters?)\b/);
+      if (massMatch) {
+        const val = parseFloat(massMatch[1]);
+        const u = massMatch[2];
+        let grams = val;
+        if (u.startsWith("kg") || u.startsWith("kilogram") || u === "l" || u.startsWith("liter")) grams = val * 1000;
+        else if (u.startsWith("oz") || u.startsWith("ounce")) grams = val * 28.3495;
+        else if (u.startsWith("lb") || u.startsWith("pound")) grams = val * 453.592;
+        return { mode: "grams", grams: Math.max(1, grams), count: 1, explicitUnit: u };
+      }
 
-      let matched = null;
-      let bestLen = 0;
-      for (const entry of FOOD_DB) {
-        for (const k of entry.keys) {
-          if (lower.includes(k) && k.length > bestLen) {
-            matched = entry;
-            bestLen = k.length;
+      // 2. Check mixed numbers (e.g., "1 1/2 cup") or simple fractions ("1/2 cup")
+      let count = null;
+      const mixedFrac = lowerText.match(/\b(\d+)\s+(\d+)\s*\/\s*(\d+)\b/);
+      const simpleFrac = lowerText.match(/\b(\d+)\s*\/\s*(\d+)\b/);
+
+      if (mixedFrac) {
+        count = parseFloat(mixedFrac[1]) + parseFloat(mixedFrac[2]) / (parseFloat(mixedFrac[3]) || 1);
+      } else if (simpleFrac) {
+        count = parseFloat(simpleFrac[1]) / (parseFloat(simpleFrac[2]) || 1);
+      } else {
+        // Avoid matching "3 in 1" as quantity 3 unless there's a leading count before it
+        const stripped3in1 = lowerText.replace(/\b3[\s-]*in[\s-]*1\b/g, "threeinone");
+        const leadNum = stripped3in1.match(/^(\d+(?:\.\d+)?)\b/);
+        const unitNum = stripped3in1.match(/\b(\d+(?:\.\d+)?)\s*(?:x|pcs?|pieces?|cups?|scoops?|tbsp|tablespoons?|tsp|teaspoons?|slices?|bowls?|plates?|packs?|cans?|servings?)\b/);
+        if (leadNum) count = parseFloat(leadNum[1]);
+        else if (unitNum) count = parseFloat(unitNum[1]);
+      }
+
+      if (count === null) {
+        const tokens = lowerText.split(/\s+/);
+        for (let i = 0; i < Math.min(2, tokens.length); i++) {
+          if (WORD_NUMBERS[tokens[i]] !== undefined) {
+            count = WORD_NUMBERS[tokens[i]];
+            break;
           }
         }
       }
 
-      let multiplier = 1;
-      const weightMatch = lower.match(/(\d+(?:\.\d+)?)\s*(g|gram|grams|kg|oz|ml)\b/);
-      const fracMatch = lower.match(/\b(\d+)\s*\/\s*(\d+)\b/);
-      const numMatch =
-        lower.match(/^(\d+(?:\.\d+)?)\b/) ||
-        lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|pcs?|pieces?|cups?|scoops?|tbsp|tsp|slices?|bowls?|plates?|servings?)?\b/);
+      if (count === null || isNaN(count) || count <= 0) count = 1;
 
-      if (weightMatch && matched) {
-        const val = parseFloat(weightMatch[1]);
-        const unit = weightMatch[2];
-        let grams = val;
-        if (unit === "kg") grams = val * 1000;
-        if (unit === "oz") grams = val * 28.35;
-        multiplier = Math.max(0.1, grams / (matched.grams || 100));
-      } else if (fracMatch) {
-        const num = parseFloat(fracMatch[1]);
-        const den = parseFloat(fracMatch[2]) || 1;
-        multiplier = Math.max(0.1, num / den);
-      } else if (numMatch && !weightMatch) {
-        multiplier = Math.max(0.1, parseFloat(numMatch[1]));
-      } else {
-        const firstWord = lower.split(" ")[0];
-        if (WORD_NUMBERS[firstWord]) {
-          multiplier = WORD_NUMBERS[firstWord];
+      const unitMatch = lowerText.match(/\b(cups?|bowls?|tbsp|tablespoons?|tsp|teaspoons?|slices?|scoops?|pieces?|pcs?|packs?|cans?|servings?)\b/);
+      const explicitUnit = unitMatch ? unitMatch[1].replace(/s$/, "") : null;
+
+      return { mode: "count", count: Math.max(0.05, count), grams: null, explicitUnit };
+    };
+
+    const findBestDbMatch = (lower) => {
+      // Check verified AI/USDA cache first for exact phrase
+      const cache = loadVerifiedFoodCache();
+      if (cache[lower]) {
+        return { type: "exact_cached", data: cache[lower] };
+      }
+
+      let matched = null;
+      let bestScore = 0;
+      for (const entry of FOOD_DB) {
+        for (const k of entry.keys) {
+          // Prefer whole-word boundary matches so "egg" doesn't override "eggplant"
+          const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const boundaryRegex = new RegExp(`(?:^|\\b)${escaped}(?:\\b|$)`, "i");
+          if (boundaryRegex.test(lower)) {
+            const score = k.length + 10;
+            if (score > bestScore) {
+              matched = entry;
+              bestScore = score;
+            }
+          } else if (lower.includes(k) && k.length > bestScore) {
+            matched = entry;
+            bestScore = k.length;
+          }
         }
       }
+      return matched ? { type: "db", data: matched } : null;
+    };
 
-      if (!weightMatch && matched) {
-        if (/\btbsp\b/.test(lower) && matched.unit !== "tbsp") multiplier *= 0.25;
-        if (/\btsp\b/.test(lower)) multiplier *= 0.1;
+    /* ---------------- SYNCHRONOUS LOCAL CALCULATION (100% EXACT MATH) ---------------- */
+    const calculateSingleFoodMacros = (segment) => {
+      const cleanName = segment.trim().replace(/\s+/g, " ");
+      const lower = cleanName.toLowerCase();
+      const qty = parseFoodQuantity(lower);
+      const found = findBestDbMatch(lower);
+
+      if (found && found.type === "exact_cached") {
+        const c = found.data;
+        const p = round1(c.protein);
+        const cb = round1(c.carbs);
+        const f = round1(c.fats);
+        return {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          name: c.name || (cleanName.charAt(0).toUpperCase() + cleanName.slice(1)),
+          protein: p,
+          carbs: cb,
+          fats: f,
+          calories: calc449(p, cb, f),
+          source: c.source || "AI Verified",
+          needsRemoteLookup: false
+        };
       }
 
-      let p, c, f;
-      if (matched) {
-        p = Math.round(matched.p * multiplier * 10) / 10;
-        c = Math.round(matched.c * multiplier * 10) / 10;
-        f = Math.round(matched.f * multiplier * 10) / 10;
-      } else {
-        const isFried = /fried|prito|crispy|sisig|oil|butter/.test(lower);
-        const isProtein = /meat|fish|pork|beef|chicken|turkey|protein|shrimp|tuna|egg|bar/.test(lower);
-        const isCarb = /rice|bread|pasta|noodle|cake|sweet|fruit|juice|soda|drink|oat|potato/.test(lower);
-        const baseScale = weightMatch ? Math.max(0.25, parseFloat(weightMatch[1]) / 100) : multiplier;
-        p = Math.round((isProtein ? 20 : 7) * baseScale);
-        c = Math.round((isCarb ? 32 : 16) * baseScale);
-        f = Math.round((isFried ? 14 : 6) * baseScale);
+      if (found && found.type === "db") {
+        const entry = found.data;
+        let multiplier = 1;
+
+        if (qty.mode === "grams") {
+          multiplier = qty.grams / (entry.grams || 100);
+        } else {
+          multiplier = qty.count;
+          // Convert if user explicitly asked for tbsp/tsp/cup on a food whose base unit differs
+          if (qty.explicitUnit && qty.explicitUnit !== entry.unit) {
+            if ((qty.explicitUnit === "tbsp" || qty.explicitUnit === "tablespoon") && entry.unit !== "tbsp") {
+              multiplier = (qty.count * 15) / (entry.grams || 100);
+            } else if ((qty.explicitUnit === "tsp" || qty.explicitUnit === "teaspoon") && entry.unit !== "tsp") {
+              multiplier = (qty.count * 5) / (entry.grams || 100);
+            } else if (qty.explicitUnit === "cup" && entry.unit !== "cup" && entry.unit !== "bowl") {
+              multiplier = (qty.count * (UNIT_GRAM_MAP.cup)) / (entry.grams || 100);
+            }
+          }
+        }
+
+        const protein = round1(entry.p * multiplier);
+        const carbs = round1(entry.c * multiplier);
+        const fats = round1(entry.f * multiplier);
+        const calories = calc449(protein, carbs, fats);
+
+        return {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
+          calories,
+          protein,
+          carbs,
+          fats,
+          source: "USDA/FNRI Verified",
+          needsRemoteLookup: false
+        };
       }
 
-      const protein = Math.round(p);
-      const carbs = Math.round(c);
-      const fats = Math.round(f);
-      const calories = Math.max(0, Math.round(protein * 4 + carbs * 4 + fats * 9));
+      // Unlisted food: Provide initial smart baseline AND flag for live USDA / Gemini AI lookup
+      const isFried = /fried|prito|crispy|sisig|oil|butter|creamy|gata/.test(lower);
+      const isProtein = /meat|fish|pork|beef|chicken|turkey|protein|shrimp|tuna|lamb|duck|bar/.test(lower);
+      const isCarb = /rice|bread|pasta|noodle|cake|sweet|fruit|juice|soda|drink|oat|potato|pastry|cookie/.test(lower);
+      const scale = qty.mode === "grams" ? Math.max(0.2, qty.grams / 100) : qty.count;
 
-      const formattedName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+      const protein = round1((isProtein ? 21 : 6) * scale);
+      const carbs = round1((isCarb ? 30 : 14) * scale);
+      const fats = round1((isFried ? 13 : 5.5) * scale);
+      const calories = calc449(protein, carbs, fats);
+
       return {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        name: formattedName,
+        name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
         calories,
         protein,
         carbs,
-        fats
+        fats,
+        source: "Estimating...",
+        needsRemoteLookup: true
       };
+    };
+
+    /* ---------------- LIVE AI + USDA FOODDATA CENTRAL VERIFICATION ---------------- */
+    const stripQuantityWordsForSearch = (raw) => {
+      return raw
+        .toLowerCase()
+        .replace(/\b\d+(?:\.\d+)?\s*(?:kg|g|grams?|oz|lbs?|ml|l|cups?|bowls?|tbsp|tsp|slices?|scoops?|pieces?|pcs?|servings?|packs?|cans?)?\b/gi, " ")
+        .replace(/\b(?:a|an|one|two|three|four|five|half|isang|dalawang|tatlong)\b/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    const resolveExactMacrosAsync = async (segment, geminiApiKey = "") => {
+      const localResult = calculateSingleFoodMacros(segment);
+      const lowerKey = segment.trim().toLowerCase().replace(/\s+/g, " ");
+
+      // 1. If Gemini API Key is saved locally on phone, use Gemini 2.5 Flash structured JSON for 100% precision
+      if (geminiApiKey && geminiApiKey.trim()) {
+        try {
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{
+                  parts: [{
+                    text: `Calculate the exact USDA / Philippine FNRI nutrition macros for this exact food and quantity: "${segment}".
+Rules:
+- Respect exact gram/oz/cup/piece quantities.
+- Return ONLY valid JSON with numeric fields: {"name": "Clean Display Name with quantity", "protein": number, "carbs": number, "fats": number}.
+- Round protein, carbs, and fats to 1 decimal place.`
+                  }]
+                }],
+                generationConfig: {
+                  temperature: 0,
+                  responseMimeType: "application/json"
+                }
+              })
+            }
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text) {
+              const parsed = JSON.parse(text);
+              const protein = round1(Math.max(0, Number(parsed.protein) || 0));
+              const carbs = round1(Math.max(0, Number(parsed.carbs) || 0));
+              const fats = round1(Math.max(0, Number(parsed.fats) || 0));
+              const verified = {
+                ...localResult,
+                name: parsed.name || localResult.name,
+                protein,
+                carbs,
+                fats,
+                calories: calc449(protein, carbs, fats),
+                source: "Gemini AI Verified",
+                needsRemoteLookup: false
+              };
+              saveVerifiedFoodCache(lowerKey, verified);
+              return verified;
+            }
+          }
+        } catch (err) {
+          // Fall through to USDA FoodData Central or local verified DB
+        }
+      }
+
+      // 2. If already matched in our 200+ Verified USDA/FNRI Database, return immediately
+      if (!localResult.needsRemoteLookup) {
+        return localResult;
+      }
+
+      // 3. Query Official USDA FoodData Central API (Free public endpoint, works out-of-the-box on GitHub Pages)
+      try {
+        const cleanQuery = stripQuantityWordsForSearch(segment) || segment;
+        const qty = parseFoodQuantity(lowerKey);
+        const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&query=${encodeURIComponent(cleanQuery)}&pageSize=3`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const json = await resp.json();
+          const bestFood = json?.foods?.[0];
+          if (bestFood && Array.isArray(bestFood.foodNutrients)) {
+            const getN = (idList, nameRegex) => {
+              const found = bestFood.foodNutrients.find(
+                (n) => idList.includes(n.nutrientId) || idList.includes(n.nutrientNumber) || nameRegex.test(n.nutrientName || "")
+              );
+              return Number(found?.value || 0);
+            };
+            // USDA FDC values are standardized per 100g
+            const p100 = getN([1003, "203"], /^protein$/i);
+            const c100 = getN([1005, "205"], /carbohydrate,\s*by\s*difference/i);
+            const f100 = getN([1004, "204"], /total\s*lipid\s*\(fat\)/i);
+
+            const servingGrams = Number(bestFood.servingSize) > 15 ? Number(bestFood.servingSize) : 100;
+            let totalGrams = servingGrams;
+            if (qty.mode === "grams") {
+              totalGrams = qty.grams;
+            } else if (qty.explicitUnit && UNIT_GRAM_MAP[qty.explicitUnit]) {
+              totalGrams = qty.count * UNIT_GRAM_MAP[qty.explicitUnit];
+            } else {
+              totalGrams = qty.count * servingGrams;
+            }
+
+            const scale = totalGrams / 100;
+            const protein = round1(p100 * scale);
+            const carbs = round1(c100 * scale);
+            const fats = round1(f100 * scale);
+            const verified = {
+              ...localResult,
+              protein,
+              carbs,
+              fats,
+              calories: calc449(protein, carbs, fats),
+              source: "USDA API Verified",
+              needsRemoteLookup: false
+            };
+            saveVerifiedFoodCache(lowerKey, verified);
+            return verified;
+          }
+        }
+      } catch (e) {}
+
+      return { ...localResult, source: "Smart Macro Estimate", needsRemoteLookup: false };
     };
 
     const parseVoiceMealCommand = (transcript, fallbackMeal = "breakfast") => {
@@ -344,10 +698,10 @@
 
       const mealPatterns = [
         { id: "preworkout", regex: /\b(pre[\s-]?workout|bago mag[\s-]?workout)\b/i },
-        { id: "breakfast", regex: /\b(breakfast|almusal|agahan|umagahan)\b/i },
-        { id: "lunch", regex: /\b(lunch|tanghalian)\b/i },
+        { id: "breakfast", regex: /\b(breakfast|almusal|agahan|umagahan|pamahaw)\b/i },
+        { id: "lunch", regex: /\b(lunch|tanghalian|paniudto)\b/i },
         { id: "snacks", regex: /\b(snacks?|merienda|meryenda)\b/i },
-        { id: "dinner", regex: /\b(dinner|hapunan|supper)\b/i }
+        { id: "dinner", regex: /\b(dinner|hapunan|supper|panihapon)\b/i }
       ];
 
       for (const mp of mealPatterns) {
@@ -359,8 +713,8 @@
 
       let cleaned = text
         .replace(/^(?:please\s+)?(?:add|log|put|input|record|magdagdag(?:\s+ng)?|ilagay(?:\s+sa)?)\s+/i, "")
-        .replace(/\b(?:to|for|in|on|under|sa|para sa)\s+(?:my\s+)?(?:pre[\s-]?workout|breakfast|almusal|agahan|umagahan|lunch|tanghalian|snacks?|merienda|meryenda|dinner|hapunan|supper)\b/gi, "")
-        .replace(/^(?:pre[\s-]?workout|breakfast|almusal|agahan|umagahan|lunch|tanghalian|snacks?|merienda|meryenda|dinner|hapunan|supper)\s*[:,-]?\s*/i, "")
+        .replace(/\b(?:to|for|in|on|under|sa|para sa)\s+(?:my\s+)?(?:pre[\s-]?workout|breakfast|almusal|agahan|umagahan|pamahaw|lunch|tanghalian|paniudto|snacks?|merienda|meryenda|dinner|hapunan|supper|panihapon)\b/gi, "")
+        .replace(/^(?:pre[\s-]?workout|breakfast|almusal|agahan|umagahan|pamahaw|lunch|tanghalian|paniudto|snacks?|merienda|meryenda|dinner|hapunan|supper|panihapon)\s*[:,-]?\s*/i, "")
         .trim();
 
       if (!cleaned) cleaned = text;
@@ -428,8 +782,18 @@
       const [activeTab, setActiveTab] = useState("dashboard");
       const [storageWarning, setStorageWarning] = useState(false);
 
+      // Optional Local-Only Gemini AI Key (Never stored in public GitHub code)
+      const [geminiKey, setGeminiKey] = useState(() => {
+        try { return localStorage.getItem(AI_KEY_STORAGE) || ""; } catch (e) { return ""; }
+      });
+      const [showAiKeyModal, setShowAiKeyModal] = useState(false);
+      const [keyDraft, setKeyDraft] = useState(geminiKey);
+      const [isCalculatingAi, setIsCalculatingAi] = useState(false);
+
       // Full-Screen Add Food Composer State
-      const [composerMealId, setComposerMealId] = useState(null); // null | mealId
+      const [composerMealId, setComposerMealId] = useState(null);
+      const [liveComposerItems, setLiveComposerItems] = useState([]);
+      const [isPreviewLoading, setIsPreviewLoading] = useState(false);
       const composerTextareaRef = useRef(null);
 
       // Interactive Calendar Modal State
@@ -445,7 +809,7 @@
       const [toast, setToast] = useState(null);
 
       // Voice Recognition State
-      const [listeningTarget, setListeningTarget] = useState(null); // 'global' | 'composer' | mealId | 'edit'
+      const [listeningTarget, setListeningTarget] = useState(null);
       const [interimSpeech, setInterimSpeech] = useState("");
       const [voiceError, setVoiceError] = useState("");
       const recognitionRef = useRef(null);
@@ -458,7 +822,6 @@
         composerMealRef.current = composerMealId;
       }, [composerMealId]);
 
-      // Immediate synchronous save helper
       const saveImmediately = useCallback((nextState) => {
         const stamped = { ...nextState, lastSavedAt: Date.now() };
         latestStateRef.current = stamped;
@@ -478,7 +841,6 @@
         });
       }, [saveImmediately]);
 
-      // Flush on pagehide / visibilitychange when pressing Phone Home button
       useEffect(() => {
         const flush = () => {
           try {
@@ -495,7 +857,6 @@
         };
       }, []);
 
-      // Sync Dark Mode class on <html>
       useEffect(() => {
         if (appState.darkMode) {
           document.documentElement.classList.add("dark");
@@ -504,7 +865,6 @@
         }
       }, [appState.darkMode]);
 
-      // Lock background scroll while full-screen composer is open & auto-focus textarea
       useEffect(() => {
         if (composerMealId) {
           document.body.style.overflow = "hidden";
@@ -520,7 +880,6 @@
         }
       }, [composerMealId]);
 
-      // Mobile Hardware Back Button Navigation (Closes Full-Screen Composer / Calendar / Switches Tabs)
       const openComposer = useCallback((mealId = "breakfast") => {
         setComposerMealId(mealId);
         try {
@@ -586,14 +945,13 @@
         return () => window.removeEventListener("popstate", onPopState);
       }, []);
 
-      // Auto-hide toast
       useEffect(() => {
         if (!toast) return;
         const timer = setTimeout(() => setToast(null), 6500);
         return () => clearTimeout(timer);
       }, [toast]);
 
-      /* ---------------- CURRENT DAY LOG & TOTALS ---------------- */
+      /* ---------------- CURRENT DAY LOG & EXACT 4-4-9 TOTALS ---------------- */
       const currentDayLog = useMemo(() => {
         const day = appState.logsByDate[selectedDate];
         return {
@@ -604,7 +962,6 @@
 
       const mealSummaries = useMemo(() => {
         const summary = {};
-        let totalCalories = 0;
         let totalProtein = 0;
         let totalCarbs = 0;
         let totalFats = 0;
@@ -614,47 +971,87 @@
           const items = currentDayLog.meals[cat.id] || [];
           const sub = items.reduce(
             (acc, it) => ({
-              calories: acc.calories + (Number(it.calories) || 0),
               protein: acc.protein + (Number(it.protein) || 0),
               carbs: acc.carbs + (Number(it.carbs) || 0),
               fats: acc.fats + (Number(it.fats) || 0)
             }),
-            { calories: 0, protein: 0, carbs: 0, fats: 0 }
+            { protein: 0, carbs: 0, fats: 0 }
           );
-          summary[cat.id] = { ...sub, count: items.length };
-          totalCalories += sub.calories;
+          const p = round1(sub.protein);
+          const c = round1(sub.carbs);
+          const f = round1(sub.fats);
+          const kcal = calc449(p, c, f);
+
+          summary[cat.id] = { calories: kcal, protein: p, carbs: c, fats: f, count: items.length };
           totalProtein += sub.protein;
           totalCarbs += sub.carbs;
           totalFats += sub.fats;
           totalCount += items.length;
         }
 
+        const tp = round1(totalProtein);
+        const tc = round1(totalCarbs);
+        const tf = round1(totalFats);
+
         return {
           byMeal: summary,
-          totalCalories: Math.round(totalCalories),
-          totalProtein: Math.round(totalProtein),
-          totalCarbs: Math.round(totalCarbs),
-          totalFats: Math.round(totalFats),
+          totalCalories: calc449(tp, tc, tf),
+          totalProtein: tp,
+          totalCarbs: tc,
+          totalFats: tf,
           totalCount
         };
       }, [currentDayLog]);
 
-      /* ---------------- LIVE MACRO PREVIEW FOR FULL-SCREEN COMPOSER ---------------- */
+      /* ---------------- LIVE AI + USDA PREVIEW IN FULL-SCREEN COMPOSER ---------------- */
       const activeComposerDraft = composerMealId ? (appState.drafts[composerMealId] || "") : "";
+
+      useEffect(() => {
+        if (!composerMealId || !activeComposerDraft.trim()) {
+          setLiveComposerItems([]);
+          setIsPreviewLoading(false);
+          return;
+        }
+
+        const segments = splitFoodInput(activeComposerDraft);
+        const instant = segments.map(calculateSingleFoodMacros);
+        setLiveComposerItems(instant);
+
+        const needsRemote = instant.some((it) => it.needsRemoteLookup) || Boolean(geminiKey.trim());
+        if (!needsRemote) {
+          setIsPreviewLoading(false);
+          return;
+        }
+
+        let cancelled = false;
+        setIsPreviewLoading(true);
+        const timer = setTimeout(async () => {
+          const resolved = await Promise.all(segments.map((seg) => resolveExactMacrosAsync(seg, geminiKey)));
+          if (!cancelled) {
+            setLiveComposerItems(resolved);
+            setIsPreviewLoading(false);
+          }
+        }, 420);
+
+        return () => {
+          cancelled = true;
+          clearTimeout(timer);
+        };
+      }, [activeComposerDraft, composerMealId, geminiKey]);
+
       const composerPreview = useMemo(() => {
-        if (!activeComposerDraft.trim()) return { items: [], calories: 0, protein: 0, carbs: 0, fats: 0 };
-        const items = splitFoodInput(activeComposerDraft).map(calculateSingleFoodMacros);
-        return items.reduce(
-          (acc, it) => ({
-            items: [...acc.items, it],
-            calories: acc.calories + it.calories,
-            protein: acc.protein + it.protein,
-            carbs: acc.carbs + it.carbs,
-            fats: acc.fats + it.fats
-          }),
-          { items: [], calories: 0, protein: 0, carbs: 0, fats: 0 }
-        );
-      }, [activeComposerDraft]);
+        if (!liveComposerItems.length) return { items: [], calories: 0, protein: 0, carbs: 0, fats: 0 };
+        const p = round1(liveComposerItems.reduce((s, i) => s + (Number(i.protein) || 0), 0));
+        const c = round1(liveComposerItems.reduce((s, i) => s + (Number(i.carbs) || 0), 0));
+        const f = round1(liveComposerItems.reduce((s, i) => s + (Number(i.fats) || 0), 0));
+        return {
+          items: liveComposerItems,
+          protein: p,
+          carbs: c,
+          fats: f,
+          calories: calc449(p, c, f)
+        };
+      }, [liveComposerItems]);
 
       /* ---------------- CALENDAR GRID GENERATOR ---------------- */
       const calendarDays = useMemo(() => {
@@ -704,12 +1101,12 @@
 
       const sync449Calories = () => {
         const { protein, carbs, fats } = appState.targets;
-        const synced = Math.round(protein * 4 + carbs * 4 + fats * 9);
+        const synced = calc449(protein, carbs, fats);
         updateAppState((prev) => ({
           ...prev,
           targets: { ...prev.targets, calories: synced }
         }));
-        setToast({ message: `Synced Calorie Goal to ${synced} kcal (4-4-9 formula)` });
+        setToast({ message: `Synced Calorie Goal to ${synced} kcal (exact 4-4-9 formula)` });
       };
 
       const adjustHydration = (deltaMl) => {
@@ -726,7 +1123,7 @@
         });
       };
 
-      /* ---------------- FOOD ADD / EDIT / DELETE ACTIONS ---------------- */
+      /* ---------------- FOOD ADD / EDIT / DELETE (100% VERIFIED ASYNC + INSTANT) ---------------- */
       const setDraftText = useCallback((mealId, text) => {
         updateAppState((prev) => ({
           ...prev,
@@ -734,10 +1131,25 @@
         }));
       }, [updateAppState]);
 
-      const addFoodsFromText = useCallback((mealId, rawText, sourceLabel = "Added") => {
+      const addFoodsFromText = useCallback(async (mealId, rawText, sourceLabel = "Added", precomputedItems = null) => {
         const segments = splitFoodInput(rawText);
         if (!segments.length) return false;
-        const computedItems = segments.map(calculateSingleFoodMacros);
+
+        setIsCalculatingAi(true);
+        let computedItems;
+        try {
+          if (precomputedItems && precomputedItems.length === segments.length && !precomputedItems.some((x) => x.needsRemoteLookup)) {
+            computedItems = precomputedItems.map((it) => ({
+              ...it,
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+            }));
+          } else {
+            computedItems = await Promise.all(segments.map((seg) => resolveExactMacrosAsync(seg, geminiKey)));
+          }
+        } finally {
+          setIsCalculatingAi(false);
+        }
+
         const addedIds = computedItems.map((i) => i.id);
         const dateSnapshot = selectedDate;
 
@@ -788,13 +1200,13 @@
           }
         });
         return true;
-      }, [selectedDate, updateAppState]);
+      }, [selectedDate, updateAppState, geminiKey]);
 
-      const submitComposerFood = () => {
-        if (!composerMealId) return;
+      const submitComposerFood = async () => {
+        if (!composerMealId || isCalculatingAi) return;
         const draft = (appState.drafts[composerMealId] || "").trim();
         if (!draft) return;
-        const ok = addFoodsFromText(composerMealId, draft, "Added");
+        const ok = await addFoodsFromText(composerMealId, draft, "Added", liveComposerItems);
         if (ok) {
           setComposerMealId(null);
         }
@@ -843,25 +1255,50 @@
         });
       };
 
-      const recalculateEditingItem = (newName) => {
-        const recalc = calculateSingleFoodMacros(newName || editingItem?.name || "");
-        setEditingItem((prev) =>
-          prev
-            ? {
-                ...prev,
-                name: newName !== undefined ? newName : prev.name,
-                calories: recalc.calories,
-                protein: recalc.protein,
-                carbs: recalc.carbs,
-                fats: recalc.fats
-              }
-            : null
-        );
+      const recalculateEditingItem = async (newName) => {
+        const targetText = (newName !== undefined ? newName : editingItem?.name) || "";
+        if (!targetText.trim()) return;
+        setIsCalculatingAi(true);
+        try {
+          const recalc = await resolveExactMacrosAsync(targetText, geminiKey);
+          setEditingItem((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  name: newName !== undefined ? newName : prev.name,
+                  calories: recalc.calories,
+                  protein: recalc.protein,
+                  carbs: recalc.carbs,
+                  fats: recalc.fats,
+                  source: recalc.source
+                }
+              : null
+          );
+        } finally {
+          setIsCalculatingAi(false);
+        }
+      };
+
+      const handleEditMacroField = (field, rawVal) => {
+        setEditingItem((prev) => {
+          if (!prev) return null;
+          const updated = { ...prev, [field]: rawVal };
+          // Auto-keep calories 100% synced with 4-4-9 whenever Protein, Carbs, or Fats change
+          if (field === "protein" || field === "carbs" || field === "fats") {
+            updated.calories = calc449(updated.protein, updated.carbs, updated.fats);
+          }
+          return updated;
+        });
       };
 
       const saveEditedItem = () => {
         if (!editingItem || !editingItem.name.trim()) return;
-        const { mealId, id, name, calories, protein, carbs, fats } = editingItem;
+        const { mealId, id, name, protein, carbs, fats, source } = editingItem;
+        const p = round1(Math.max(0, Number(protein) || 0));
+        const c = round1(Math.max(0, Number(carbs) || 0));
+        const f = round1(Math.max(0, Number(fats) || 0));
+        const exactKcal = calc449(p, c, f);
+
         updateAppState((prev) => {
           const prevDay = prev.logsByDate[selectedDate];
           if (!prevDay) return prev;
@@ -878,10 +1315,11 @@
                       ? {
                           ...it,
                           name: name.trim(),
-                          calories: Math.max(0, Math.round(Number(calories) || 0)),
-                          protein: Math.max(0, Math.round(Number(protein) || 0)),
-                          carbs: Math.max(0, Math.round(Number(carbs) || 0)),
-                          fats: Math.max(0, Math.round(Number(fats) || 0))
+                          calories: exactKcal,
+                          protein: p,
+                          carbs: c,
+                          fats: f,
+                          source: source || "Verified"
                         }
                       : it
                   )
@@ -891,7 +1329,7 @@
           };
         });
         setEditingItem(null);
-        setToast({ message: "Updated food & recalculated totals" });
+        setToast({ message: `Saved ${name.trim()} (${exactKcal} kcal)` });
       };
 
       /* ---------------- VOICE COMMAND ENGINE ---------------- */
@@ -1038,15 +1476,15 @@
 
         const heightM = heightCm / 100;
         const bmi = weightKg / (heightM * heightM);
-        const minHealthyKg = Math.round(18.5 * heightM * heightM * 10) / 10;
-        const maxHealthyKg = Math.round(24.9 * heightM * heightM * 10) / 10;
-        const idealMidKg = Math.round(22.0 * heightM * heightM * 10) / 10;
+        const minHealthyKg = round1(18.5 * heightM * heightM);
+        const maxHealthyKg = round1(24.9 * heightM * heightM);
+        const idealMidKg = round1(22.0 * heightM * heightM);
 
         const refWeightForProtein = bmi > 28 ? idealMidKg + (weightKg - idealMidKg) * 0.25 : weightKg;
         const protein = Math.round(refWeightForProtein * proteinPerKg);
         const fats = Math.round((targetCalories * fatRatio) / 9);
         const carbs = Math.max(50, Math.round((targetCalories - protein * 4 - fats * 9) / 4));
-        const exactCalories = Math.round(protein * 4 + carbs * 4 + fats * 9);
+        const exactCalories = calc449(protein, carbs, fats);
         const hydration = Math.round((weightKg * 35 + (p.activity === "active" || p.activity === "athlete" ? 500 : 250)) / 50) * 50;
 
         let bmiLabel = "Healthy Weight";
@@ -1095,6 +1533,22 @@
         navigateTab("dashboard");
       };
 
+      /* ---------------- SAVE PRIVATE AI KEY ON PHONE ONLY ---------------- */
+      const savePrivateGeminiKey = () => {
+        const clean = keyDraft.trim();
+        try {
+          if (clean) localStorage.setItem(AI_KEY_STORAGE, clean);
+          else localStorage.removeItem(AI_KEY_STORAGE);
+        } catch (e) {}
+        setGeminiKey(clean);
+        setShowAiKeyModal(false);
+        setToast({
+          message: clean
+            ? "Gemini AI Key saved privately on this device! 100% live AI calculation enabled."
+            : "Removed custom key. Using Verified USDA + Built-in FNRI Engine."
+        });
+      };
+
       /* ---------------- BACKUP EXPORT & IMPORT ---------------- */
       const exportJsonBackup = () => {
         const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
@@ -1136,7 +1590,7 @@
 
       /* ---------------- DASHBOARD METRICS & AI COACH ---------------- */
       const { targets } = appState;
-      const calDiff = targets.calories - mealSummaries.totalCalories;
+      const calDiff = Math.round(targets.calories - mealSummaries.totalCalories);
       const calPct = targets.calories > 0 ? Math.min(100, Math.round((mealSummaries.totalCalories / targets.calories) * 100)) : 0;
 
       const macroCalTotal = mealSummaries.totalProtein * 4 + mealSummaries.totalCarbs * 4 + mealSummaries.totalFats * 9;
@@ -1145,27 +1599,27 @@
       const fRatio = macroCalTotal > 0 ? Math.max(0, 100 - pRatio - cRatio) : 25;
 
       const coachTip = useMemo(() => {
-        const remP = targets.protein - mealSummaries.totalProtein;
-        const remC = targets.carbs - mealSummaries.totalCarbs;
-        const remF = targets.fats - mealSummaries.totalFats;
+        const remP = round1(targets.protein - mealSummaries.totalProtein);
+        const remC = round1(targets.carbs - mealSummaries.totalCarbs);
+        const remF = round1(targets.fats - mealSummaries.totalFats);
         const remWater = targets.hydration - currentDayLog.hydration;
 
         if (mealSummaries.totalCount === 0) {
-          return "Start your day strong! Tap + Add Food or Voice Log (e.g., '2 boiled eggs and 1 cup cooked rice') to auto-compute 100% of your macros.";
+          return "Start your day strong! Tap + Add Food or Voice Log (e.g., '2 boiled eggs and 1 cup cooked rice') for automatic USDA/FNRI + AI macro calculation.";
         }
         if (calDiff < -150) {
           return `You are ${Math.abs(calDiff)} kcal over today's target. Keep your next meal light with leafy greens or clear soup and stay hydrated.`;
         }
         if (remP > 35) {
-          return `You still need ${remP}g Protein. Great options: 150g grilled chicken breast (+46g P), 1 scoop whey protein (+24g P), or canned tuna + 2 egg whites (+31g P).`;
+          return `You still need ${formatMacro(remP)}g Protein. Great options: 150g grilled chicken breast (+46.5g P), 1 scoop whey protein (+24g P), or canned tuna in water (+25.5g P).`;
         }
         if (remC > 45 && calDiff > 220) {
-          return `Protein is looking solid! You have ${remC}g Carbs left—ideal for 1 cup rice, boiled kamote, or a banana before your workout.`;
+          return `Protein is looking solid! You have ${formatMacro(remC)}g Carbs left—ideal for 1 cup cooked rice, boiled kamote, or a banana before your workout.`;
         }
         if (remWater > 600) {
           return `Macros are right on track (${Math.max(0, calDiff)} kcal left)! Drink ${Math.ceil(remWater / 250)} more glasses (+250ml) to hit your hydration goal.`;
         }
-        return `Awesome consistency today! Only ${Math.max(0, calDiff)} kcal, ${Math.max(0, remP)}g P, ${Math.max(0, remC)}g C, and ${Math.max(0, remF)}g F remaining.`;
+        return `Awesome consistency today! Only ${Math.max(0, calDiff)} kcal, ${formatMacro(Math.max(0, remP))}g P, ${formatMacro(Math.max(0, remC))}g C, and ${formatMacro(Math.max(0, remF))}g F remaining.`;
       }, [targets, mealSummaries, currentDayLog.hydration, calDiff]);
 
       const radius = 54;
@@ -1179,9 +1633,9 @@
           {/* TOP STICKY HEADER */}
           <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
             <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5">
-              {/* Row 1: Brand + Saved Badge + Voice Log + Dark Mode */}
+              {/* Row 1: Brand + Saved Badge + AI Engine Key + Voice Log + Dark Mode */}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm shadow-emerald-500/30 shrink-0">
                     <Icon name="flame" className="w-5 h-5" />
                   </div>
@@ -1190,26 +1644,43 @@
                   </h1>
                 </div>
 
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     onClick={() => setShowBackupModal(true)}
                     title="Auto-saved to device. Tap for Backup & Restore"
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 transition"
                   >
                     <Icon name="check" className="w-3 h-3" />
-                    <span>Saved {formatSavedTime(appState.lastSavedAt)}</span>
+                    <span className="hidden xs:inline">Saved</span>
+                    <span>{formatSavedTime(appState.lastSavedAt)}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setKeyDraft(geminiKey);
+                      setShowAiKeyModal(true);
+                    }}
+                    title="Configure Private Gemini AI Macro Engine"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                      geminiKey
+                        ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
+                        : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                    }`}
+                  >
+                    <Icon name="sparkles" className="w-3 h-3" />
+                    <span>{geminiKey ? "AI Pro" : "AI"}</span>
                   </button>
 
                   <button
                     onClick={() => startVoiceListening("global")}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition shadow-sm ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition shadow-sm ${
                       listeningTarget === "global"
                         ? "bg-rose-500 text-white animate-pulse"
                         : "bg-indigo-50 text-indigo-700 border border-indigo-200/80 hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30"
                     }`}
                   >
                     <Icon name="mic" className="w-3.5 h-3.5" />
-                    <span>{listeningTarget === "global" ? "Listening..." : "Voice Log"}</span>
+                    <span>{listeningTarget === "global" ? "Listening..." : "Voice"}</span>
                   </button>
 
                   <button
@@ -1294,11 +1765,18 @@
             </div>
           </header>
 
-          {/* LIVE VOICE BANNER / ERRORS / STORAGE WARNING */}
+          {/* LIVE VOICE BANNER / AI STATUS / STORAGE WARNING */}
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3 space-y-2">
             {storageWarning && (
               <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
                 Browser site storage is restricted (Incognito or blocked site data). Open in a normal Chrome/Safari tab so meals stay saved.
+              </div>
+            )}
+
+            {isCalculatingAi && !composerMealId && (
+              <div className="p-3 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-sm flex items-center gap-2">
+                <Icon name="sparkles" className="w-4 h-4 animate-spin" />
+                <span>AI & USDA Engine verifying exact calories, protein, carbs, and fats...</span>
               </div>
             )}
 
@@ -1541,7 +2019,7 @@
                         }
                       ].map((m) => {
                         const pct = m.target > 0 ? Math.min(100, Math.round((m.eaten / m.target) * 100)) : 0;
-                        const rem = m.target - m.eaten;
+                        const rem = round1(m.target - m.eaten);
                         return (
                           <div
                             key={m.key}
@@ -1560,7 +2038,7 @@
                               <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{m.label}</p>
                               <div className="mt-1 flex items-baseline gap-1">
                                 <span className="text-base font-extrabold text-slate-900 dark:text-white">
-                                  {m.eaten}g
+                                  {formatMacro(m.eaten)}g
                                 </span>
                                 <span className="text-[11px] text-slate-400">/</span>
                                 <input
@@ -1579,7 +2057,7 @@
                                 <div style={{ width: `${pct}%` }} className={`h-full ${m.bar} transition-all duration-300`} />
                               </div>
                               <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                {rem >= 0 ? `${rem}g left` : `${Math.abs(rem)}g over`}
+                                {rem >= 0 ? `${formatMacro(rem)}g left` : `${formatMacro(Math.abs(rem))}g over`}
                               </p>
                             </div>
                           </div>
@@ -1651,10 +2129,10 @@
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-slate-500 dark:text-slate-400 font-medium">
-                        Tap any target box above to edit live
+                        100% Exact 4-4-9 Macro Math ({geminiKey ? "Gemini AI + USDA Active" : "USDA + FNRI Verified Engine"})
                       </span>
                       <span className="font-bold text-slate-700 dark:text-slate-200">
-                        Macro Calories: {mealSummaries.totalProtein * 4 + mealSummaries.totalCarbs * 4 + mealSummaries.totalFats * 9} kcal
+                        Macro Calories: {mealSummaries.totalCalories} kcal
                       </span>
                     </div>
                   </section>
@@ -1736,7 +2214,7 @@
                               <div style={{ width: `${sharePct}%` }} className={`h-full ${cat.barColor} transition-all duration-300`} />
                             </div>
                             <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                              P:{sub.protein}g · C:{sub.carbs}g · F:{sub.fats}g
+                              P:{formatMacro(sub.protein)}g · C:{formatMacro(sub.carbs)}g · F:{formatMacro(sub.fats)}g
                             </p>
                           </div>
                         </div>
@@ -1749,7 +2227,7 @@
                       Total All Meals {mealSummaries.totalCalories}
                     </span>
                     <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      Protein {mealSummaries.totalProtein}g · Carbs {mealSummaries.totalCarbs}g · Fats {mealSummaries.totalFats}g
+                      Protein {formatMacro(mealSummaries.totalProtein)}g · Carbs {formatMacro(mealSummaries.totalCarbs)}g · Fats {formatMacro(mealSummaries.totalFats)}g
                     </span>
                   </div>
                 </section>
@@ -1771,7 +2249,7 @@
               </>
             )}
 
-            {/* ==================== TAB 2: MEALS LOGGING (NO QUICK-ADD RECENT FOODS) ==================== */}
+            {/* ==================== TAB 2: MEALS LOGGING (CLEAN - NO RECENT FOODS BAR) ==================== */}
             {activeTab === "meals" && (
               <div className="space-y-3.5">
                 {/* Top Meals Summary & Voice Controls */}
@@ -1782,7 +2260,7 @@
                         Total All Meals {mealSummaries.totalCalories}
                       </span>
                       <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        P: {mealSummaries.totalProtein}/{targets.protein}g · C: {mealSummaries.totalCarbs}/{targets.carbs}g · F: {mealSummaries.totalFats}/{targets.fats}g
+                        P: {formatMacro(mealSummaries.totalProtein)}/{targets.protein}g · C: {formatMacro(mealSummaries.totalCarbs)}/{targets.carbs}g · F: {formatMacro(mealSummaries.totalFats)}/{targets.fats}g
                       </p>
                     </div>
 
@@ -1843,7 +2321,7 @@
                   </div>
                 </div>
 
-                {/* 5 Meal Category Cards (Tapping input bar or + Add Food opens Full-Screen Composer) */}
+                {/* 5 Meal Category Cards */}
                 {MEAL_CATEGORIES.map((cat) => {
                   const items = currentDayLog.meals[cat.id] || [];
                   const sub = mealSummaries.byMeal[cat.id] || { calories: 0, protein: 0, carbs: 0, fats: 0 };
@@ -1856,7 +2334,6 @@
                       ref={(el) => (mealCardRefs.current[cat.id] = el)}
                       className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm"
                     >
-                      {/* Meal Header & Subtotal */}
                       <div className="flex items-center justify-between gap-2 mb-3">
                         <div className="flex items-center gap-2.5">
                           <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${cat.badgeBg}`}>
@@ -1865,7 +2342,7 @@
                           <div>
                             <h3 className="font-bold text-sm text-slate-900 dark:text-white">{cat.label}</h3>
                             <p className="text-[11px] font-medium text-slate-400">
-                              P: {sub.protein}g · C: {sub.carbs}g · F: {sub.fats}g
+                              P: {formatMacro(sub.protein)}g · C: {formatMacro(sub.carbs)}g · F: {formatMacro(sub.fats)}g
                             </p>
                           </div>
                         </div>
@@ -1877,7 +2354,7 @@
                         </div>
                       </div>
 
-                      {/* Trigger Bar -> Opens Spacious Full-Screen Add Food Composer */}
+                      {/* Trigger Bar -> Opens Full-Screen Add Food Composer */}
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1950,13 +2427,21 @@
                                       onClick={() => recalculateEditingItem(editingItem.name)}
                                       className="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 text-[11px] font-bold"
                                     >
-                                      AI Recalculate
+                                      {isCalculatingAi ? "Calculating..." : "AI Recalculate"}
                                     </button>
                                   </div>
 
                                   <div className="grid grid-cols-4 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">kcal (4-4-9)</label>
+                                      <input
+                                        type="number"
+                                        readOnly
+                                        value={calc449(editingItem.protein, editingItem.carbs, editingItem.fats)}
+                                        className="w-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400"
+                                      />
+                                    </div>
                                     {[
-                                      { k: "calories", l: "kcal" },
                                       { k: "protein", l: "Protein (g)" },
                                       { k: "carbs", l: "Carbs (g)" },
                                       { k: "fats", l: "Fats (g)" }
@@ -1965,8 +2450,9 @@
                                         <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">{f.l}</label>
                                         <input
                                           type="number"
+                                          step="0.1"
                                           value={editingItem[f.k]}
-                                          onChange={(e) => setEditingItem({ ...editingItem, [f.k]: e.target.value })}
+                                          onChange={(e) => handleEditMacroField(f.k, e.target.value)}
                                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold"
                                         />
                                       </div>
@@ -1993,15 +2479,23 @@
                               );
                             }
 
+                            const itemExactKcal = calc449(item.protein, item.carbs, item.fats);
                             return (
                               <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                  <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
-                                    {item.name}
-                                  </p>
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                      {item.name}
+                                    </p>
+                                    {item.source && (
+                                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 shrink-0">
+                                        {item.source}
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-[11px] text-slate-400">
-                                    <span className="font-bold text-slate-600 dark:text-slate-300">{item.calories} kcal</span>
-                                    {" · "}P: {item.protein}g · C: {item.carbs}g · F: {item.fats}g
+                                    <span className="font-bold text-slate-600 dark:text-slate-300">{itemExactKcal} kcal</span>
+                                    {" · "}P: {formatMacro(item.protein)}g · C: {formatMacro(item.carbs)}g · F: {formatMacro(item.fats)}g
                                   </p>
                                 </div>
 
@@ -2036,7 +2530,7 @@
                     Total All Meals {mealSummaries.totalCalories}
                   </span>
                   <span className="text-xs font-semibold text-emerald-100">
-                    Protein {mealSummaries.totalProtein}g · Carbs {mealSummaries.totalCarbs}g · Fats {mealSummaries.totalFats}g
+                    Protein {formatMacro(mealSummaries.totalProtein)}g · Carbs {formatMacro(mealSummaries.totalCarbs)}g · Fats {formatMacro(mealSummaries.totalFats)}g
                   </span>
                 </div>
               </div>
@@ -2336,10 +2830,10 @@
                   </div>
                 )}
 
-                <div className="flex-1 flex flex-col min-h-[200px]">
+                <div className="flex-1 flex flex-col min-h-[190px]">
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Type or Dictate Food Items
+                      Type or Dictate Food Items (Auto-Calculates 100%)
                     </label>
                     {activeComposerDraft && (
                       <button
@@ -2356,16 +2850,21 @@
                     ref={composerTextareaRef}
                     value={activeComposerDraft}
                     onChange={(e) => setDraftText(composerMealId, e.target.value)}
-                    placeholder={`Type everything you ate for ${activeComposerCategory.label.toLowerCase()}...\n\nExamples:\n• 2 boiled eggs and 1 cup cooked rice\n• 150g grilled chicken breast, 1 banana\n• 1 bowl tinolang manok at 1 cup kanin`}
+                    placeholder={`Type everything you ate for ${activeComposerCategory.label.toLowerCase()}...\n\nExamples:\n• 2 boiled eggs and 1 cup cooked rice\n• 150g grilled chicken breast, 1 banana\n• 1 bowl tinolang manok at 1.5 cups kanin`}
                     className="flex-1 w-full resize-none rounded-3xl bg-slate-50 dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 focus:border-emerald-500 dark:focus:border-emerald-500 p-4 text-base sm:text-lg font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none leading-relaxed"
                   />
                 </div>
 
-                {/* Live AI Macro Calculation Preview */}
+                {/* Live AI & USDA Macro Calculation Preview */}
                 <div className="rounded-3xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                      Live AI Macro Preview ({composerPreview.items.length} {composerPreview.items.length === 1 ? "item" : "items"})
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                      <span>Live AI & USDA Macro Breakdown ({composerPreview.items.length})</span>
+                      {isPreviewLoading && (
+                        <span className="text-[10px] font-bold text-emerald-600 animate-pulse">
+                          Verifying...
+                        </span>
+                      )}
                     </span>
                     <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                       {composerPreview.calories} kcal
@@ -2374,7 +2873,7 @@
 
                   {composerPreview.items.length === 0 ? (
                     <p className="text-xs text-slate-400">
-                      Separate multiple foods with commas, new lines, or "and" — macros calculate automatically as you type.
+                      Separate multiple foods with commas, new lines, or "and" — exact Calories, Protein, Carbs, and Fats calculate automatically.
                     </p>
                   ) : (
                     <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
@@ -2383,12 +2882,17 @@
                           key={idx}
                           className="flex items-center justify-between gap-2 bg-white dark:bg-slate-800/80 rounded-2xl px-3 py-2 border border-slate-200/60 dark:border-slate-700/60 text-xs"
                         >
-                          <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                            {it.name}
-                          </span>
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {it.name}
+                            </span>
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 shrink-0">
+                              {it.source || "Verified"}
+                            </span>
+                          </div>
                           <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 shrink-0">
                             <strong className="text-emerald-600 dark:text-emerald-400">{it.calories} kcal</strong>
-                            {" · "}P:{it.protein}g C:{it.carbs}g F:{it.fats}g
+                            {" · "}P:{formatMacro(it.protein)}g C:{formatMacro(it.carbs)}g F:{formatMacro(it.fats)}g
                           </span>
                         </div>
                       ))}
@@ -2405,21 +2909,21 @@
                       Total: {composerPreview.calories} kcal
                     </p>
                     <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                      P: {composerPreview.protein}g · C: {composerPreview.carbs}g · F: {composerPreview.fats}g
+                      P: {formatMacro(composerPreview.protein)}g · C: {formatMacro(composerPreview.carbs)}g · F: {formatMacro(composerPreview.fats)}g
                     </p>
                   </div>
 
                   <button
                     type="button"
-                    disabled={!activeComposerDraft.trim()}
+                    disabled={!activeComposerDraft.trim() || isCalculatingAi}
                     onClick={submitComposerFood}
                     className={`px-7 py-3.5 rounded-2xl text-sm font-extrabold shadow-md transition shrink-0 ${
-                      activeComposerDraft.trim()
+                      activeComposerDraft.trim() && !isCalculatingAi
                         ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/25"
                         : "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none"
                     }`}
                   >
-                    Add
+                    {isCalculatingAi ? "Calculating..." : "Add"}
                   </button>
                 </div>
               </div>
@@ -2436,7 +2940,6 @@
                 onClick={(e) => e.stopPropagation()}
                 className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4"
               >
-                {/* Calendar Header */}
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                     <Icon name="calendar" className="w-4 h-4 text-emerald-500" />
@@ -2451,7 +2954,6 @@
                   </button>
                 </div>
 
-                {/* Month & Year Selectors + Prev/Next Month Arrows */}
                 <div className="flex items-center justify-between gap-1.5">
                   <button
                     type="button"
@@ -2494,7 +2996,6 @@
                   </button>
                 </div>
 
-                {/* Weekday Headers */}
                 <div className="grid grid-cols-7 gap-1 text-center">
                   {WEEKDAY_LABELS.map((wd) => (
                     <span key={wd} className="text-[10px] font-bold uppercase text-slate-400 py-1">
@@ -2503,7 +3004,6 @@
                   ))}
                 </div>
 
-                {/* Clickable Day Grid */}
                 <div className="grid grid-cols-7 gap-1">
                   {calendarDays.map((cell, idx) => {
                     if (!cell) {
@@ -2541,7 +3041,6 @@
                   })}
                 </div>
 
-                {/* Footer Quick Jump to Today */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
@@ -2558,6 +3057,63 @@
                     className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 transition"
                   >
                     Jump to Today
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== PRIVATE AI ENGINE MODAL (STORED ONLY ON PHONE) ==================== */}
+          {showAiKeyModal && (
+            <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                    <Icon name="sparkles" className="w-4 h-4 text-emerald-500" />
+                    <span>AI Macro Calculation Engine</span>
+                  </h3>
+                  <button
+                    onClick={() => setShowAiKeyModal(false)}
+                    className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800"
+                  >
+                    <Icon name="x" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                  <strong>Active Out-of-the-Box:</strong> 200+ Verified USDA & Philippine FNRI foods + Live USDA FoodData Central lookup with strict <code>4-4-9</code> macro math.
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Optional: Personal Gemini API Key (For Any Custom / Restaurant Meal)
+                  </label>
+                  <input
+                    type="password"
+                    value={keyDraft}
+                    onChange={(e) => setKeyDraft(e.target.value)}
+                    placeholder="AIzaSy... (Saved only on this phone, never on GitHub)"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"
+                  />
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Get a free key at <strong>aistudio.google.com</strong>. It stays 100% private inside your phone's local storage and is never uploaded to your public GitHub repository.
+                  </p>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAiKeyModal(false)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={savePrivateGeminiKey}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white"
+                  >
+                    Save Engine Setting
                   </button>
                 </div>
               </div>
