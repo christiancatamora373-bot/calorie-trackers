@@ -80,9 +80,10 @@
 
     /* ---------------- STORAGE KEYS & MATH HELPERS ---------------- */
     const STORAGE_KEY = "calorie_tracker_v5_standalone";
-    const AI_SETTINGS_KEY = "calorie_tracker_ai_engine_v3";
-    const AI_FOOD_CACHE_KEY = "calorie_tracker_verified_food_cache_v3";
+    const AI_SETTINGS_KEY = "calorie_tracker_ai_engine_v4";
+    const AI_FOOD_CACHE_KEY = "calorie_tracker_verified_food_cache_v4";
 
+    const sanitizeApiKey = (raw) => String(raw || "").replace(/[\s"'`\u200B-\u200D\uFEFF]+/g, "");
     const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
     const fmtG = (n) => {
       const v = round1(n);
@@ -132,7 +133,6 @@
     const formatSavedTime = (ts) => ts ? new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Just now";
 
     /* ---------------- 240+ VERIFIED USDA & PHILIPPINE FNRI NUTRITION DB ---------------- */
-    // Format: [pipe-separated aliases, kcal, protein(g), carbs(g), fats(g), refGrams, defaultUnit]
     const RAW_FOOD_DB = [
       ["boiled egg without yolk|egg without yolk|egg white|egg whites|puti ng itlog", 17, 3.6, 0.2, 0.1, 33, "piece"],
       ["egg yolk|pula ng itlog", 55, 2.7, 0.6, 4.5, 17, "piece"],
@@ -327,17 +327,25 @@
 
     const UNIT_GRAM_MAP = { cup: 180, bowl: 250, tbsp: 15, tablespoon: 15, tsp: 5, teaspoon: 5 };
 
-    /* ---------------- CACHE & SETTINGS HELPERS ---------------- */
+    /* ---------------- CACHE & SETTINGS HELPERS (MIGRATES PREVIOUS KEYS CLEANLY) ---------------- */
     const loadAiSettings = () => {
       try {
-        const raw = JSON.parse(localStorage.getItem(AI_SETTINGS_KEY) || "{}");
+        const rawV4 = JSON.parse(localStorage.getItem(AI_SETTINGS_KEY) || "null");
+        if (rawV4) {
+          return {
+            geminiKey: sanitizeApiKey(rawV4.geminiKey),
+            usdaKey: sanitizeApiKey(rawV4.usdaKey),
+            useSearchGrounding: Boolean(rawV4.useSearchGrounding)
+          };
+        }
+        const rawV3 = JSON.parse(localStorage.getItem("calorie_tracker_ai_engine_v3") || "{}");
         return {
-          geminiKey: raw.geminiKey || localStorage.getItem("calorie_tracker_gemini_key_local") || "",
-          usdaKey: raw.usdaKey || "",
-          useSearchGrounding: raw.useSearchGrounding !== false
+          geminiKey: sanitizeApiKey(rawV3.geminiKey || localStorage.getItem("calorie_tracker_gemini_key_local") || ""),
+          usdaKey: sanitizeApiKey(rawV3.usdaKey || ""),
+          useSearchGrounding: false
         };
       } catch (e) {
-        return { geminiKey: "", usdaKey: "", useSearchGrounding: true };
+        return { geminiKey: "", usdaKey: "", useSearchGrounding: false };
       }
     };
 
@@ -463,7 +471,6 @@
           }
         }
 
-        // Apply cooking modifier if user typed "fried" on a base non-fried item
         let extraFat = 0;
         if (/\b(fried|prito)\b/.test(lower) && !entry.keys.some((k) => k.includes("fried") || k.includes("prito"))) {
           extraFat = 4.5 * multiplier;
@@ -507,136 +514,177 @@
       };
     };
 
-    /* ---------------- TIER 1: LIVE GEMINI AI BATCH MEAL ANALYZER (WITH SEARCH GROUNDING) ---------------- */
-    const analyzeMealWithGeminiAI = async (fullText, aiSettings) => {
-      const apiKey = (aiSettings?.geminiKey || "").trim();
-      if (!apiKey || !fullText.trim()) return null;
+    /* ---------------- TIER 1: DECEMBER 2026 GEMINI AI ENGINE (AQ. + AIza COMPATIBLE) ---------------- */
+    const sendGeminiGenerateRequest = async (model, apiKey, payloadObj) => {
+      const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const bodyStr = JSON.stringify(payloadObj);
 
-      const promptText = `You are a clinical nutritionist and USDA / Philippine FNRI nutrition database calculator.
-Analyze this meal log entry and split it into individual food items with 100% accurate nutrition macros for the exact specified quantities, cooking methods, and brands:
+      // Primary method: Official x-goog-api-key header (supports both AQ. Auth keys and AIza keys)
+      try {
+        return await fetch(baseUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: bodyStr
+        });
+      } catch (headerNetworkErr) {
+        // Fallback if browser extension blocks custom header preflight
+        return await fetch(`${baseUrl}?key=${encodeURIComponent(apiKey)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: bodyStr
+        });
+      }
+    };
+
+    const analyzeMealWithGeminiAI = async (fullText, aiSettings, returnDetailedError = false) => {
+      const apiKey = sanitizeApiKey(aiSettings?.geminiKey || "");
+      if (!apiKey || !fullText.trim()) {
+        return returnDetailedError ? { items: null, error: "Please paste a Gemini API key first." } : null;
+      }
+
+      if (apiKey.includes("...") || apiKey.includes("…") || apiKey.length < 24) {
+        const msg = "Your pasted key looks shortened or incomplete (contains '...' or missing characters). In Google AI Studio, tap the Copy icon next to your key instead of typing the masked text.";
+        return returnDetailedError ? { items: null, error: msg } : null;
+      }
+
+      const systemText = "You are a clinical nutritionist and USDA / Philippine FNRI nutrition database calculator. Output strictly accurate JSON matching the requested schema with exact calories, protein, carbs, and fats for each food item and quantity.";
+      const promptText = `Analyze this meal entry and split it into individual food items with exact USDA / Philippine FNRI / official restaurant nutrition macros for the specified portions and cooking methods:
 "${fullText.trim()}"
 
 Rules:
-1. Respect exact gram, oz, ml, cup, tbsp, piece, scoop, or restaurant portion sizes (e.g., "without yolk", "skinless", "150g", "1.5 cups", "Jollibee", "McDonald's", "Starbucks", Filipino dishes).
-2. Return ONLY a JSON object with this exact shape:
-{"items":[{"name":"Food name with portion","calories":165,"protein":31.0,"carbs":0.0,"fats":3.6}]}
-3. Ensure calories is an integer and protein, carbs, fats are numbers rounded to 1 decimal place matching real USDA / FNRI / official brand nutrition facts.`;
+1. Respect exact gram, oz, ml, cup, tbsp, piece, scoop, or brand/restaurant sizes (e.g., "without yolk", "skinless", "150g", "1.5 cups", "Jollibee", "McDonald's", Filipino dishes).
+2. Return ONLY JSON in this shape: {"items":[{"name":"Food name with portion","calories":165,"protein":31.0,"carbs":0.0,"fats":3.6}]}
+3. Ensure calories is an integer and protein, carbs, fats are rounded to 1 decimal place.`;
 
-      const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+      // Active December 2026 Free-Tier + General Gemini Models (no deprecated sampling parameters)
+      const models = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-2.5-flash-lite"
+      ];
+
+      let lastHttpCode = 0;
+      let lastApiMessage = "";
+
+      const parseCandidateItems = (parsed, badgeLabel) => {
+        if (!Array.isArray(parsed?.items) || parsed.items.length === 0) return null;
+        return parsed.items.map((it) => {
+          const p = round1(Math.max(0, Number(it.protein) || 0));
+          const c = round1(Math.max(0, Number(it.carbs) || 0));
+          const f = round1(Math.max(0, Number(it.fats) || 0));
+          const kcal = Math.max(0, Math.round(Number(it.calories) || calc449(p, c, f)));
+          const cleanItem = {
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            name: String(it.name || "Food Item").trim(),
+            calories: kcal,
+            protein: p,
+            carbs: c,
+            fats: f,
+            source: badgeLabel,
+            needsOnlineLookup: false
+          };
+          saveFoodCache(cleanItem.name.toLowerCase(), cleanItem);
+          return cleanItem;
+        });
+      };
 
       for (const model of models) {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-        // Attempt 1: Grounded Google Search mode if enabled (matches Gemini chat search)
-        if (aiSettings.useSearchGrounding) {
+        // Optional Attempt A: Grounded Google Search (Paid-tier projects; auto-falls back on Free Tier)
+        if (aiSettings?.useSearchGrounding) {
           try {
-            const groundedResp = await fetch(endpoint, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: promptText }] }],
-                tools: [{ google_search: {} }],
-                generationConfig: { temperature: 0.1 }
-              })
+            const groundedResp = await sendGeminiGenerateRequest(model, apiKey, {
+              systemInstruction: { parts: [{ text: systemText }] },
+              contents: [{ role: "user", parts: [{ text: promptText }] }],
+              tools: [{ google_search: {} }]
             });
             if (groundedResp.ok) {
               const data = await groundedResp.json();
               const rawTxt = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n");
               const jsonMatch = rawTxt.match(/\{[\s\S]*\}/);
               if (jsonMatch) {
-                const parsed = JSON.parse(jsonMatch[0]);
-                if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
-                  return parsed.items.map((it) => {
-                    const p = round1(Math.max(0, Number(it.protein) || 0));
-                    const c = round1(Math.max(0, Number(it.carbs) || 0));
-                    const f = round1(Math.max(0, Number(it.fats) || 0));
-                    const kcal = Math.max(0, Math.round(Number(it.calories) || calc449(p, c, f)));
-                    const cleanItem = {
-                      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-                      name: String(it.name || "Food Item").trim(),
-                      calories: kcal,
-                      protein: p,
-                      carbs: c,
-                      fats: f,
-                      source: "Gemini AI + Search",
-                      needsOnlineLookup: false
-                    };
-                    saveFoodCache(cleanItem.name.toLowerCase(), cleanItem);
-                    return cleanItem;
-                  });
-                }
+                const items = parseCandidateItems(JSON.parse(jsonMatch[0]), "Gemini AI + Search");
+                if (items) return returnDetailedError ? { items, modelUsed: model, error: "" } : items;
               }
             }
           } catch (e) {}
         }
 
-        // Attempt 2: Deterministic Structured JSON Schema mode
+        // Primary Attempt B: Free-Tier Compatible Structured JSON Output (Zero deprecated temperature params)
         try {
-          const schemaResp = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: promptText }] }],
-              generationConfig: {
-                temperature: 0,
-                responseMimeType: "application/json",
-                responseSchema: {
-                  type: "OBJECT",
-                  properties: {
+          const schemaResp = await sendGeminiGenerateRequest(model, apiKey, {
+            systemInstruction: { parts: [{ text: systemText }] },
+            contents: [{ role: "user", parts: [{ text: promptText }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  items: {
+                    type: "ARRAY",
                     items: {
-                      type: "ARRAY",
-                      items: {
-                        type: "OBJECT",
-                        properties: {
-                          name: { type: "STRING" },
-                          calories: { type: "NUMBER" },
-                          protein: { type: "NUMBER" },
-                          carbs: { type: "NUMBER" },
-                          fats: { type: "NUMBER" }
-                        },
-                        required: ["name", "calories", "protein", "carbs", "fats"]
-                      }
+                      type: "OBJECT",
+                      properties: {
+                        name: { type: "STRING" },
+                        calories: { type: "NUMBER" },
+                        protein: { type: "NUMBER" },
+                        carbs: { type: "NUMBER" },
+                        fats: { type: "NUMBER" }
+                      },
+                      required: ["name", "calories", "protein", "carbs", "fats"]
                     }
-                  },
-                  required: ["items"]
-                }
+                  }
+                },
+                required: ["items"]
               }
-            })
+            }
           });
 
           if (schemaResp.ok) {
             const data = await schemaResp.json();
-            const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const txt = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
             if (txt) {
-              const parsed = JSON.parse(txt);
-              if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
-                return parsed.items.map((it) => {
-                  const p = round1(Math.max(0, Number(it.protein) || 0));
-                  const c = round1(Math.max(0, Number(it.carbs) || 0));
-                  const f = round1(Math.max(0, Number(it.fats) || 0));
-                  const kcal = Math.max(0, Math.round(Number(it.calories) || calc449(p, c, f)));
-                  const cleanItem = {
-                    id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-                    name: String(it.name || "Food Item").trim(),
-                    calories: kcal,
-                    protein: p,
-                    carbs: c,
-                    fats: f,
-                    source: "Gemini AI",
-                    needsOnlineLookup: false
-                  };
-                  saveFoodCache(cleanItem.name.toLowerCase(), cleanItem);
-                  return cleanItem;
-                });
-              }
+              const items = parseCandidateItems(JSON.parse(txt), "Gemini AI");
+              if (items) return returnDetailedError ? { items, modelUsed: model, error: "" } : items;
+            }
+          } else {
+            lastHttpCode = schemaResp.status;
+            const errBody = await schemaResp.json().catch(() => ({}));
+            lastApiMessage = errBody?.error?.message || `HTTP ${schemaResp.status}`;
+
+            // Stop immediately if the key itself is rejected (401 or API_KEY_INVALID) rather than trying 5 models
+            if (
+              schemaResp.status === 401 ||
+              /API_KEY_INVALID|API key not valid|ACCESS_TOKEN_TYPE_UNSUPPORTED|unregistered callers/i.test(lastApiMessage)
+            ) {
+              break;
             }
           }
-        } catch (e) {}
+        } catch (err) {
+          lastApiMessage = err?.message || "Network connection failed";
+        }
       }
+
+      if (returnDetailedError) {
+        let friendly = `Could not connect (${lastHttpCode || "Network"}): ${lastApiMessage || "Unknown error"}`;
+        if (lastHttpCode === 401 || /ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(lastApiMessage)) {
+          friendly = "Google rejected this key (HTTP 401). Tap 'Show' above to verify no characters are missing—or create a fresh key in a new project at aistudio.google.com/apikey and tap the Copy icon.";
+        } else if (/API_KEY_INVALID|API key not valid/i.test(lastApiMessage)) {
+          friendly = "Invalid API key (HTTP 400). Do not type the key manually—tap the Copy icon next to your key at aistudio.google.com/apikey and paste it again.";
+        } else if (lastHttpCode === 429) {
+          friendly = "Free-tier rate limit reached (HTTP 429). Wait 30 seconds and tap Test AI Connection again.";
+        }
+        return { items: null, error: friendly };
+      }
+
       return null;
     };
 
-    /* ---------------- TIER 2 & 3: LIVE USDA FOODDATA CENTRAL POST + OPENFOODFACTS V2 ---------------- */
+    /* ---------------- TIER 2 & 3: LIVE USDA FOODDATA CENTRAL + OPENFOODFACTS V2 ---------------- */
     const stripQuantityWords = (raw) =>
       raw
         .toLowerCase()
@@ -653,9 +701,8 @@ Rules:
       const cleanQuery = stripQuantityWords(segment) || segment.trim();
       const qty = parseFoodQuantity(lowerKey);
 
-      // 1. Official USDA FoodData Central POST Search (reliable JSON body)
       try {
-        const keyToUse = (usdaKey || "").trim() || "DEMO_KEY";
+        const keyToUse = sanitizeApiKey(usdaKey) || "DEMO_KEY";
         const usdaResp = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(keyToUse)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -669,7 +716,6 @@ Rules:
         if (usdaResp.ok) {
           const json = await usdaResp.json();
           const foods = Array.isArray(json?.foods) ? json.foods : [];
-          // Prefer whole/cooked FNDDS/SR Legacy/Foundation entries over obscure branded powders
           const ranked = [...foods].sort((a, b) => {
             const rankType = (t) => (t === "Survey (FNDDS)" || t === "SR Legacy" || t === "Foundation" ? 0 : 1);
             return rankType(a.dataType) - rankType(b.dataType);
@@ -714,7 +760,6 @@ Rules:
         }
       } catch (e) {}
 
-      // 2. OpenFoodFacts v2 Search API (Global + PH Packaged & Branded Foods, zero API key, CORS enabled)
       try {
         const offUrl = `https://world.openfoodfacts.org/api/v2/search?search_terms=${encodeURIComponent(cleanQuery)}&page_size=4&fields=product_name,nutriments,serving_quantity`;
         const offResp = await fetch(offUrl);
@@ -763,13 +808,11 @@ Rules:
       const clean = (rawText || "").trim();
       if (!clean) return [];
 
-      // 1. If Gemini API Key is configured on phone, analyze full meal context directly with Gemini AI!
-      if (aiSettings?.geminiKey?.trim()) {
-        const aiItems = await analyzeMealWithGeminiAI(clean, aiSettings);
+      if (sanitizeApiKey(aiSettings?.geminiKey)) {
+        const aiItems = await analyzeMealWithGeminiAI(clean, aiSettings, false);
         if (aiItems && aiItems.length > 0) return aiItems;
       }
 
-      // 2. Otherwise split segments and resolve each via Verified 240+ DB -> Live USDA -> Live OpenFoodFacts
       const segments = splitFoodInput(clean);
       return Promise.all(segments.map((seg) => lookupOnlineNutritionDatabases(seg, aiSettings?.usdaKey)));
     };
@@ -844,7 +887,9 @@ Rules:
       const [aiSettings, setAiSettings] = useState(loadAiSettings);
       const [showAiModal, setShowAiModal] = useState(false);
       const [aiDraft, setAiDraft] = useState(aiSettings);
-      const [aiTestStatus, setAiTestStatus] = useState("");
+      const [showKeyText, setShowKeyText] = useState(false);
+      const [isTestingKey, setIsTestingKey] = useState(false);
+      const [aiTestResult, setAiTestResult] = useState({ ok: false, text: "" });
       const [isCalculatingAi, setIsCalculatingAi] = useState(false);
 
       // Full-Screen Add Food Composer State
@@ -1049,7 +1094,7 @@ Rules:
         const instant = segments.map(calculateLocalFoodMacros);
         setLiveComposerItems(instant);
 
-        const shouldCallOnline = Boolean(aiSettings.geminiKey.trim()) || instant.some((x) => x.needsOnlineLookup);
+        const shouldCallOnline = Boolean(sanitizeApiKey(aiSettings.geminiKey)) || instant.some((x) => x.needsOnlineLookup);
         if (!shouldCallOnline) {
           setIsPreviewLoading(false);
           return;
@@ -1447,25 +1492,45 @@ Rules:
 
       /* ---------------- AI ENGINE SETTINGS & CONNECTION TEST ---------------- */
       const testGeminiConnection = async () => {
-        const key = (aiDraft.geminiKey || "").trim();
-        if (!key) {
-          setAiTestStatus("Enter a Gemini API Key first to test live Gemini AI, or save blank to use USDA + OpenFoodFacts.");
+        const cleanKey = sanitizeApiKey(aiDraft.geminiKey);
+        setAiDraft((p) => ({ ...p, geminiKey: cleanKey }));
+        if (!cleanKey) {
+          setAiTestResult({
+            ok: false,
+            text: "Paste your Google AI Studio key above first, or tap Save blank to use Online USDA + OpenFoodFacts."
+          });
           return;
         }
-        setAiTestStatus("Testing live Gemini AI macro calculation...");
-        const sample = await analyzeMealWithGeminiAI("2 large boiled eggs and 100g cooked white rice", aiDraft);
-        if (sample && sample.length > 0) {
-          const tot = sample.reduce((s, x) => s + x.calories, 0);
-          setAiTestStatus(`Connected! Gemini AI verified "${sample.map((x) => x.name).join(" + ")}" = ${tot} kcal.`);
-        } else {
-          setAiTestStatus("Could not verify key. Check that your Google AI Studio key starts with 'AIza' and has no extra spaces.");
+
+        setIsTestingKey(true);
+        setAiTestResult({ ok: false, text: "Connecting to Google Gemini 3.5 / 3.6 API..." });
+        try {
+          const res = await analyzeMealWithGeminiAI(
+            "2 large boiled eggs and 100g cooked white rice",
+            { ...aiDraft, geminiKey: cleanKey },
+            true
+          );
+          if (res?.items && res.items.length > 0) {
+            const tot = res.items.reduce((s, x) => s + x.calories, 0);
+            setAiTestResult({
+              ok: true,
+              text: `Connected (${res.modelUsed})! Gemini AI verified "${res.items.map((x) => x.name).join(" + ")}" = ${tot} kcal.`
+            });
+          } else {
+            setAiTestResult({
+              ok: false,
+              text: res?.error || "Could not verify key. Tap Show above to confirm the full unmasked key was pasted."
+            });
+          }
+        } finally {
+          setIsTestingKey(false);
         }
       };
 
       const saveAiEngineSettings = () => {
         const cleaned = {
-          geminiKey: (aiDraft.geminiKey || "").trim(),
-          usdaKey: (aiDraft.usdaKey || "").trim(),
+          geminiKey: sanitizeApiKey(aiDraft.geminiKey),
+          usdaKey: sanitizeApiKey(aiDraft.usdaKey),
           useSearchGrounding: Boolean(aiDraft.useSearchGrounding)
         };
         try {
@@ -1573,7 +1638,12 @@ Rules:
                   </button>
 
                   <button
-                    onClick={() => { setAiDraft(aiSettings); setAiTestStatus(""); setShowAiModal(true); }}
+                    onClick={() => {
+                      setAiDraft(aiSettings);
+                      setShowKeyText(false);
+                      setAiTestResult({ ok: false, text: "" });
+                      setShowAiModal(true);
+                    }}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
                       aiSettings.geminiKey
                         ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
@@ -1874,7 +1944,7 @@ Rules:
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-slate-500 dark:text-slate-400 font-medium">
-                        {aiSettings.geminiKey ? "Engine: Live Gemini AI + Google Search + USDA" : "Engine: Online USDA + OpenFoodFacts + FNRI (Tap AI Engine for Gemini Key)"}
+                        {aiSettings.geminiKey ? "Engine: Live Gemini 3.5 / 3.6 AI + USDA" : "Engine: Online USDA + OpenFoodFacts + FNRI (Tap AI Engine for Gemini Key)"}
                       </span>
                       <span className="font-bold text-slate-700 dark:text-slate-200">
                         Total: {mealSummaries.totalCalories} kcal
@@ -2456,7 +2526,7 @@ Rules:
             </div>
           )}
 
-          {/* ==================== ONLINE AI MACRO ENGINE MODAL ==================== */}
+          {/* ==================== ONLINE AI MACRO ENGINE MODAL (UPGRADED FOR AQ. & GEMINI 3.5/3.6) ==================== */}
           {showAiModal && (
             <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
               <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-5 border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
@@ -2469,20 +2539,43 @@ Rules:
                 </div>
 
                 <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 text-xs text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                  <strong>Always Active Online:</strong> USDA FoodData Central + OpenFoodFacts + 240+ Verified USDA/FNRI foods. Add your free Gemini API key below for <strong>100% live Gemini AI + Google Search</strong> meal parsing on every food you log.
+                  <strong>Always Active Online:</strong> USDA FoodData Central + OpenFoodFacts + 240+ Verified USDA/FNRI foods. Paste your free Google AI Studio key below (supports both <strong>AQ.</strong> and <strong>AIza</strong> keys on Gemini 3.5 / 3.6) for 100% live AI meal parsing.
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold">
-                    Gemini API Key (Free from aistudio.google.com — Stored ONLY on this phone)
-                  </label>
-                  <input
-                    type="password"
-                    value={aiDraft.geminiKey}
-                    onChange={(e) => setAiDraft((p) => ({ ...p, geminiKey: e.target.value }))}
-                    placeholder="AIzaSy... (Never uploaded to GitHub)"
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"
-                  />
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold">
+                      Gemini API Key (Tap Copy icon in AI Studio — Stored ONLY here)
+                    </label>
+                    {aiDraft.geminiKey && (
+                      <button
+                        type="button"
+                        onClick={() => setAiDraft((p) => ({ ...p, geminiKey: "" }))}
+                        className="text-[11px] font-semibold text-rose-500 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <input
+                      type={showKeyText ? "text" : "password"}
+                      value={aiDraft.geminiKey}
+                      onChange={(e) => setAiDraft((p) => ({ ...p, geminiKey: e.target.value }))}
+                      placeholder="Paste AQ.... or AIzaSy... key here"
+                      autoComplete="off"
+                      spellCheck="false"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-16 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyText((v) => !v)}
+                      className="absolute right-2 px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      {showKeyText ? "Hide" : "Show"}
+                    </button>
+                  </div>
 
                   <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
                     <input
@@ -2491,7 +2584,7 @@ Rules:
                       onChange={(e) => setAiDraft((p) => ({ ...p, useSearchGrounding: e.target.checked }))}
                       className="rounded accent-emerald-500 w-3.5 h-3.5"
                     />
-                    <span>Enable Google Search Grounding (matches Gemini chat lookups)</span>
+                    <span>Optional: Google Search Grounding (Paid Tier; auto-falls back on Free Tier)</span>
                   </label>
                 </div>
 
@@ -2508,15 +2601,26 @@ Rules:
                   />
                 </div>
 
-                {aiTestStatus && (
-                  <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium leading-relaxed">
-                    {aiTestStatus}
+                {aiTestResult.text && (
+                  <div
+                    className={`p-3 rounded-xl text-xs font-medium leading-relaxed border ${
+                      aiTestResult.ok
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/30"
+                        : "bg-amber-50 text-amber-900 border-amber-200 dark:bg-slate-800 dark:text-amber-200 dark:border-amber-500/30"
+                    }`}
+                  >
+                    {aiTestResult.text}
                   </div>
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  <button type="button" onClick={testGeminiConnection} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                    Test AI Connection
+                  <button
+                    type="button"
+                    disabled={isTestingKey}
+                    onClick={testGeminiConnection}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 disabled:opacity-50"
+                  >
+                    {isTestingKey ? "Testing..." : "Test AI Connection"}
                   </button>
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={() => setShowAiModal(false)} className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800">Cancel</button>
